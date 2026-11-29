@@ -34,6 +34,8 @@ from homewind_tokenextractor.homewind_client import (
     update_token,
     wait_for_fan_type,
     xiaomi_allowed,
+    Cancelled,
+    add_xiaomi,
 )
 
 TOKEN = "0123456789abcdef0123456789abcdef"
@@ -45,6 +47,7 @@ START_TOKEN = "5" * 32
 FORBIDDEN_TOKEN = "0" * 32
 MISSING_TOKEN = "c" * 32
 REFUSED_TOKEN = "e" * 32
+DYSON_TOKEN = "d" * 32
 
 INFO_READY = b"name=Homewind\nversion=1.8.2\nready=1\n"
 INFO_STARTING = b"name=Homewind\nversion=1.8.2\nready=0\n"
@@ -84,6 +87,8 @@ class _Server:
                         if outer.after_type is not None:
                             outer.info = outer.after_type
                         self._send(202, b'{"ok":true,"job":"restart"}')
+                    elif isinstance(outer.type_answer, tuple):
+                        self._send(*outer.type_answer)
                     else:
                         self._send(409, b'{"ok":false,"error":"fan_type_already_set"}')
                     return
@@ -129,6 +134,8 @@ def _add_response(token: str):
         return 403, b"Forbidden"
     if token == REFUSED_TOKEN:
         return 500, b"Internal error"
+    if token == DYSON_TOKEN:
+        return 400, b"Missing serial, ptype, cred or ip"
     if token != TOKEN:
         return 400, b"Invalid fan token"
     return 200, b"OK"
@@ -290,7 +297,18 @@ def test_wait_for_fan_type_times_out_when_unreachable():
     clock = _Clock()
     with pytest.raises(HomewindError) as caught:
         wait_for_fan_type("127.0.0.1:1", timeout=5, poll=2.5, sleep=clock.sleep, clock=clock)
+    assert str(caught.value) == UNREACHABLE
+    with pytest.raises(HomewindError) as caught:
+        wait_for_fan_type("127.0.0.1:1", timeout=5, poll=2.5, sleep=clock.sleep, clock=clock, want="xiaomi")
     assert str(caught.value) == RESTART_TIMEOUT
+
+
+def test_wait_for_fan_type_fails_fast_when_unreachable_is_not_retried():
+    clock = _Clock()
+    with pytest.raises(HomewindError) as caught:
+        wait_for_fan_type("127.0.0.1:1", timeout=30, sleep=clock.sleep, clock=clock, retry_unreachable=False)
+    assert str(caught.value) == UNREACHABLE
+    assert clock.now == 0.0
 
 
 def test_set_fan_type_posts_with_header_and_waits_for_the_new_type():
@@ -364,7 +382,8 @@ def test_unreachable_add_does_not_leak_the_token(caplog):
     chain = []
     while exc is not None:
         chain.append(repr(exc))
-        exc = exc.__cause__ or (None if exc.__suppress_context__ else exc.__context__)
+        exc = exc.__cause__ or exc.__context__  # also the suppressed context
+    assert len(chain) == 1
     assert TOKEN not in " ".join(chain)
     assert TOKEN not in caplog.text
 
@@ -375,3 +394,103 @@ def test_failed_add_does_not_log_the_token(homewind, caplog):
     with pytest.raises(HomewindError):
         add(homewind.host, FULL_TOKEN)
     assert FULL_TOKEN not in caplog.text
+
+
+def test_full_matches_the_word_only():
+    assert _error_message(409, "Removed successfully, retry") == REFUSED
+    assert _error_message(409, "full") == FULL
+
+
+def test_set_fan_type_other_409_is_an_error_not_a_wait():
+    server = _Server(_info("none"))
+    server.type_answer = (409, b"Maintenance active")
+    clock = _Clock()
+    try:
+        with pytest.raises(HomewindError) as caught:
+            set_fan_type(server.host, "xiaomi", sleep=clock.sleep, clock=clock)
+        assert str(caught.value) == UPDATING
+        assert clock.now == 0.0
+    finally:
+        server.close()
+
+
+def test_wait_for_fan_type_raises_other_errors_at_once(monkeypatch):
+    import homewind_tokenextractor.homewind_client as hc
+
+    def forbidden(target, timeout=2.0):
+        raise HomewindError(FIRMWARE_TOO_OLD, status=403)
+
+    monkeypatch.setattr(hc, "fan_type", forbidden)
+    clock = _Clock()
+    with pytest.raises(HomewindError) as caught:
+        wait_for_fan_type("x", timeout=30, sleep=clock.sleep, clock=clock)
+    assert str(caught.value) == FIRMWARE_TOO_OLD
+    assert clock.now == 0.0
+
+
+def test_wait_for_fan_type_retries_503(monkeypatch):
+    import homewind_tokenextractor.homewind_client as hc
+
+    answers = [HomewindError(STARTING, status=503), "xiaomi"]
+
+    def flaky(target, timeout=2.0):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(hc, "fan_type", flaky)
+    clock = _Clock()
+    assert wait_for_fan_type("x", timeout=30, sleep=clock.sleep, clock=clock, retry_unreachable=False) == "xiaomi"
+
+
+def _stub_flow(monkeypatch, set_result="xiaomi", add_errors=()):
+    import homewind_tokenextractor.homewind_client as hc
+
+    calls = []
+    errors = list(add_errors)
+    monkeypatch.setattr(hc, "set_fan_type", lambda target, kind, **kw: calls.append(("type", kind)) or set_result)
+    monkeypatch.setattr(hc, "wait_for_fan_type", lambda target, **kw: calls.append(("wait", kw.get("want"))) or "xiaomi")
+
+    def fake_add(target, token, timeout=5.0):
+        calls.append(("add", token))
+        if errors:
+            raise errors.pop(0)
+
+    monkeypatch.setattr(hc, "add", fake_add)
+    return calls
+
+
+def test_add_xiaomi_does_not_send_the_token_when_homewind_became_dyson(monkeypatch):
+    calls = _stub_flow(monkeypatch, set_result="dyson")
+    with pytest.raises(HomewindError) as caught:
+        add_xiaomi("x", TOKEN, set_type=True)
+    assert str(caught.value) == SET_TO_DYSON
+    assert calls == [("type", "xiaomi")]
+
+
+def test_add_xiaomi_stops_when_cancelled_after_the_type_change(monkeypatch):
+    calls = _stub_flow(monkeypatch)
+    with pytest.raises(Cancelled):
+        add_xiaomi("x", TOKEN, set_type=True, cancelled=lambda: True)
+    assert ("add", TOKEN) not in calls
+
+
+def test_add_xiaomi_retries_once_while_homewind_still_reboots(monkeypatch):
+    calls = _stub_flow(monkeypatch, add_errors=[HomewindError(UNREACHABLE)])
+    status = []
+    add_xiaomi("x", TOKEN, set_type=True, status=status.append)
+    assert calls == [("type", "xiaomi"), ("add", TOKEN), ("wait", "xiaomi"), ("add", TOKEN)]
+    assert status[0] and status[-1] == ""
+
+
+def test_add_xiaomi_without_type_change_just_adds(monkeypatch):
+    calls = _stub_flow(monkeypatch)
+    add_xiaomi("x", TOKEN)
+    assert calls == [("add", TOKEN)]
+
+
+def test_add_to_a_dyson_homewind_maps_to_the_dyson_message(homewind):
+    with pytest.raises(HomewindError) as caught:
+        add(homewind.host, DYSON_TOKEN)
+    assert str(caught.value) == SET_TO_DYSON

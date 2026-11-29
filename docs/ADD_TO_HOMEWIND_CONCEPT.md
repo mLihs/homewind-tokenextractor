@@ -102,7 +102,7 @@ X-Homewind: 1
 
 **Herstellertyp (ab Homewind mit Dyson-Treiber):** Vor `fan/add` liest der Extraktor `fan_type` aus `system/info`. Zeile fehlt (Firmware bis 2.5.0) oder `xiaomi` → hinzufügen. `dyson` → nicht senden, Hinweis auf Fan Reset. `none` → Rückfrage, dann `POST fan/type?type=xiaomi` (202, Neustart), warten bis `fan_type=xiaomi` (max. 30 s), dann hinzufügen. `unknown` → warten, bis Homewind gestartet ist. `fan/reset` ruft der Extraktor nie auf.
 
-**Datenschutz:** Der Extraktor schreibt keine Dateien. Gespeichert wird nur, welcher Homewind zuletzt genutzt wurde (Host, Hostname, Adresse). Ein kopierter Token wird nach 60 s und beim Beenden aus der Zwischenablage gelöscht, wenn er noch drin steht. `urllib3` loggt nicht unter WARNING, weil seine Zeilen die URL mit dem Token enthalten. `tests/test_privacy.py` prüft das statisch.
+**Datenschutz:** Der Extraktor schreibt keine Dateien. Gespeichert wird nur, welcher Homewind zuletzt genutzt wurde (Host, Hostname, Adresse). Ein kopierter Token wird nach 60 s und beim Beenden aus der Zwischenablage gelöscht, wenn er noch drin steht; dazu bekommt er Hinweise an Zwischenablage-Verläufe (KDE Klipper, Windows Win+V und Cloud-Sync), ihn nicht aufzubewahren. `urllib3` loggt nicht unter WARNING, weil seine Zeilen die URL mit dem Token enthalten. Log-Aufrufe enthalten nur Statuscodes, Typnamen und feste Texte, keine Antwort-Bodys und kein `exc_info`. `tests/test_privacy.py` prüft das statisch, `tests/test_app_add_flow.py` den Ablauf im Fenster (offscreen).
 
 ## Sicherheit
 

@@ -11,12 +11,17 @@ from pathlib import Path
 SRC = Path(__file__).resolve().parents[1] / "src" / "homewind_tokenextractor"
 ALLOWED_SETTINGS = {"homewind/host", "homewind/hostname", "homewind/address"}
 WRITE_MODES = ("w", "a", "x", "+")
-WRITE_CALLS = {"write_text", "write_bytes", "dump", "dumps_to_file", "savefig", "save"}
-FORBIDDEN_MODULES = {"pickle", "shelve", "dbm", "sqlite3", "keyring", "tempfile"}
+WRITE_CALLS = {"write_text", "write_bytes", "dump", "dumps_to_file", "savefig", "save", "FileHandler",
+               "RotatingFileHandler", "copyfile", "copy2"}
+FORBIDDEN_MODULES = {"pickle", "shelve", "dbm", "sqlite3", "keyring", "tempfile", "shutil"}
+# Names that hold secrets. None of them may reach a log call or a settings value.
+SECRET_NAMES = {"token", "password", "ssecurity", "service_token", "servicetoken", "cookie", "cookies",
+                "json_resp", "text", "content", "code", "otp", "e", "exc", "err"}
+LOG_METHODS = {"debug", "info", "warning", "error", "exception", "critical", "log"}
 
 
 def _sources():
-    return sorted(SRC.glob("*.py"))
+    return sorted(SRC.rglob("*.py"))
 
 
 def _calls(tree):
@@ -80,3 +85,58 @@ def test_settings_only_hold_the_homewind_address():
                 )
                 keys.add(call.args[0].value)
     assert keys <= ALLOWED_SETTINGS, keys - ALLOWED_SETTINGS
+
+
+def _names_in(node) -> set:
+    found = set()
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Name):
+            found.add(sub.id.lower())
+        elif isinstance(sub, ast.Attribute):
+            found.add(sub.attr.lower())
+    return found
+
+
+def test_log_calls_carry_no_secrets_or_raw_errors():
+    """Log calls may show status codes, counts, type names and fixed text only.
+
+    Python prints WARNING and above to stderr when no logging is configured, so a
+    log line is output even in the app. ``exc_info`` would print exception text,
+    which for ``requests`` errors contains URLs.
+    """
+    problems = []
+    for path in _sources():
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for call in _calls(tree):
+            func = call.func
+            if not (isinstance(func, ast.Attribute) and func.attr in LOG_METHODS):
+                continue
+            owner = func.value
+            if not (isinstance(owner, ast.Name) and "log" in owner.id.lower()):
+                continue
+            for kw in call.keywords:
+                if kw.arg == "exc_info":
+                    problems.append(f"{path.name}:{call.lineno} exc_info")
+            for arg in call.args:
+                if isinstance(arg, ast.JoinedStr):
+                    problems.append(f"{path.name}:{call.lineno} f-string in log call")
+                    continue
+                # type(x).__name__ is fine: only the class name is logged.
+                if isinstance(arg, ast.Attribute) and arg.attr == "__name__":
+                    continue
+                leaked = _names_in(arg) & SECRET_NAMES
+                if leaked:
+                    problems.append(f"{path.name}:{call.lineno} {sorted(leaked)}")
+    assert problems == []
+
+
+def test_settings_values_are_not_secrets():
+    problems = []
+    for path in _sources():
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for call in _calls(tree):
+            if _name(call.func) == "setValue" and len(call.args) > 1:
+                leaked = _names_in(call.args[1]) & SECRET_NAMES
+                if leaked:
+                    problems.append(f"{path.name}:{call.lineno} {sorted(leaked)}")
+    assert problems == []

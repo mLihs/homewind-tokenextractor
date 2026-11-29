@@ -12,7 +12,7 @@ from typing import List, Optional
 
 import requests
 
-from PySide6.QtCore import QByteArray, QObject, QSettings, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QByteArray, QMimeData, QObject, QSettings, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFontDatabase, QGuiApplication, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
@@ -43,17 +43,13 @@ try:
         ADDED,
         FAN_TYPE_DYSON,
         FAN_TYPE_NONE,
-        FAN_TYPE_UNKNOWN,
-        FAN_TYPE_XIAOMI,
         SET_TO_DYSON,
         UNREACHABLE,
         HomewindDevice,
-        add,
+        add_xiaomi,
         discover,
-        fan_type,
         probe,
         quiet_http_logs,
-        set_fan_type,
         wait_for_fan_type,
         xiaomi_allowed,
     )
@@ -73,17 +69,13 @@ except ImportError:  # PyInstaller runs this file as a script
         ADDED,
         FAN_TYPE_DYSON,
         FAN_TYPE_NONE,
-        FAN_TYPE_UNKNOWN,
-        FAN_TYPE_XIAOMI,
         SET_TO_DYSON,
         UNREACHABLE,
         HomewindDevice,
-        add,
+        add_xiaomi,
         discover,
-        fan_type,
         probe,
         quiet_http_logs,
-        set_fan_type,
         wait_for_fan_type,
         xiaomi_allowed,
     )
@@ -298,6 +290,7 @@ class CodeDialog(QDialog):
 # ----------------------------------------------------------------------------
 # Fan tile
 # ----------------------------------------------------------------------------
+ADDING = "Adding …"
 CLIPBOARD_CLEAR_MS = 60_000
 _copied: Optional[str] = None
 
@@ -310,7 +303,15 @@ def copy_secret(text: str) -> None:
     """
     global _copied
     _copied = text
-    QGuiApplication.clipboard().setText(text)
+    data = QMimeData()
+    data.setText(text)
+    # Ask clipboard managers and history not to keep it (KDE Klipper; Windows Win+V and cloud sync).
+    data.setData("x-kde-passwordManagerHint", QByteArray(b"secret"))
+    if sys.platform == "win32":
+        data.setData('application/x-qt-windows-mime;value="ExcludeClipboardContentFromMonitorProcessing"', QByteArray(b"\x00"))
+        data.setData('application/x-qt-windows-mime;value="CanIncludeInClipboardHistory"', QByteArray(b"\x00\x00\x00\x00"))
+        data.setData('application/x-qt-windows-mime;value="CanUploadToCloudClipboard"', QByteArray(b"\x00\x00\x00\x00"))
+    QGuiApplication.clipboard().setMimeData(data)
     QTimer.singleShot(CLIPBOARD_CLEAR_MS, QGuiApplication.instance(), lambda: clear_copied_secret(text))
 
 
@@ -408,10 +409,14 @@ class FanCard(QFrame):
         self.copy_btn.setIcon(icon(_ICON_COPY, "#FFFFFF"))
 
     def show_adding(self, keep_error: bool = False) -> None:
-        self.add_btn.setText("Adding …")
+        self.add_btn.setText(ADDING)
         self.add_btn.setEnabled(False)
         if not keep_error:
             self.add_error.hide()
+
+    def show_add_status(self, text: str) -> None:
+        """Progress text on the add button while it is busy (empty: back to "Adding …")."""
+        self.add_btn.setText(text or ADDING)
 
     def show_added(self) -> None:
         self.add_btn.setText(ADDED)
@@ -535,11 +540,9 @@ class _Bg(QObject):
 
 
 def _current_fan_type(device: HomewindDevice) -> str:
-    """``fan_type`` of the Homewind; waits while it still starts (``unknown``)."""
-    kind = fan_type(device)
-    if kind == FAN_TYPE_UNKNOWN:
-        kind = wait_for_fan_type(device)
-    return kind
+    """``fan_type`` of the Homewind; waits while it still starts (``unknown`` or 503)."""
+    # Not reachable at all: fail fast, the caller searches again.
+    return wait_for_fan_type(device, retry_unreachable=False)
 
 
 def _homewind_settings() -> QSettings:
@@ -591,6 +594,7 @@ class MainWindow(QMainWindow):
         self._scan: Optional[_Bg] = None
         self._held: List[QObject] = []  # cancelled background jobs stay referenced until their thread ends
         self._add_device: Optional[HomewindDevice] = None
+        self._add_seq = 0
 
         self.stack = QStackedWidget()
         self.setCentralWidget(self.stack)
@@ -1015,11 +1019,14 @@ class MainWindow(QMainWindow):
     def _discover(self) -> None:
         self._run("discover", discover)
 
-    def _run(self, phase: str, work) -> None:
+    def _run(self, phase: str, work, ref: Optional[list] = None) -> None:
         self._add_phase = phase
         bg = _Bg(work)
+        if ref is not None:
+            ref.append(bg)
         bg.done.connect(self._on_bg_done)
         bg.failed.connect(self._on_bg_failed)
+        bg.status.connect(self._on_bg_status)
         self._bg = bg  # keep the QObject alive until the thread emits
         bg.start()
 
@@ -1063,6 +1070,11 @@ class MainWindow(QMainWindow):
             self._add_card = None
             self._set_add_enabled(True)
 
+    def _on_bg_status(self, text: str) -> None:
+        if self.sender() is not self._bg or not self._card_alive():
+            return
+        self._add_card.show_add_status(text)
+
     def _on_bg_failed(self, message: str) -> None:
         if self.sender() is not self._bg or not self._card_alive():
             return
@@ -1090,19 +1102,22 @@ class MainWindow(QMainWindow):
 
     def _add_token(self, device: HomewindDevice, set_xiaomi: bool = False) -> None:
         token = self._add_card.fan.token
+        seq = self._add_seq
+        bg_ref: list = []
 
         def work() -> None:
-            if set_xiaomi:
-                set_fan_type(device, FAN_TYPE_XIAOMI)
-            add(device, token)
+            add_xiaomi(
+                device,
+                token,
+                set_type=set_xiaomi,
+                cancelled=lambda: seq != self._add_seq,
+                status=lambda text: bg_ref[0].status.emit(text),
+            )
 
-        self._run("add", work)
+        self._run("add", work, bg_ref)
 
     def _on_fan_type(self, kind: str) -> None:
         device = self._add_device
-        if device is None:
-            self._stop_add()
-            return
         if xiaomi_allowed(kind):
             self._add_token(device)
             return
@@ -1145,6 +1160,8 @@ class MainWindow(QMainWindow):
         if self._add_card is not None:
             self._add_card.reset_add()
         self._add_card = None
+        self._add_device = None
+        self._add_seq += 1
         self._set_add_enabled(True)
 
     def _card_alive(self) -> bool:
@@ -1295,6 +1312,8 @@ class MainWindow(QMainWindow):
             self._reload = None
         self._connector = None
         self._add_card = None
+        self._add_device = None
+        self._add_seq += 1  # a running add sees this and stops before sending the token
         if self._scan is not None:
             self._held.append(self._scan)
             self._scan = None

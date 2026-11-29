@@ -161,7 +161,7 @@ def collect_fans(
             fans = _fans_on_server(connector, server, catalog)
         except Exception as exc:  # noqa: BLE001 - region errors are expected (e.g. no account there)
             error = exc
-            _LOGGER.warning("Server %s skipped: %s", server, exc)
+            _LOGGER.warning("Server %s skipped: %s", server, type(exc).__name__)
         with lock:
             outcomes.append((server, fans, error))
             done += 1

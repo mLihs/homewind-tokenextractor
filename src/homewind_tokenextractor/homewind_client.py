@@ -8,6 +8,7 @@ checks ``GET /api/v1/system/info``. Actions are ``POST`` with ``X-Homewind: 1``.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from dataclasses import dataclass
 from typing import Callable, Iterable, List, Optional, Union
@@ -42,6 +43,7 @@ ADDED = "Added"
 SET_TO_DYSON = "Homewind is set to Dyson fans. To switch, run Fan Reset in Homewind."
 FAN_TYPE_NOT_SET = "Homewind has no fan brand set yet"
 RESTART_TIMEOUT = "Homewind did not come back after the restart"
+RESTARTING = "Homewind is restarting …"
 
 # ``fan_type`` values from ``system/info``. A missing line means firmware
 # without the Dyson driver (all releases up to 2.5.0): Xiaomi only.
@@ -93,7 +95,7 @@ def probe(
     try:
         response = requests.get(f"{_base(host)}/api/v1/system/info", timeout=timeout)
     except requests.RequestException as exc:
-        _LOGGER.debug("probe %s failed: %s", host, exc)
+        _LOGGER.debug("probe %s failed: %s", host, type(exc).__name__)
         return None
     if response.status_code != 200:
         return None
@@ -154,24 +156,34 @@ def wait_for_fan_type(
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
     want: Optional[str] = None,
+    retry_unreachable: bool = True,
 ) -> str:
     """Poll ``system/info`` until ``fan_type`` is known (not ``unknown``).
 
-    With ``want``, keep polling until ``fan_type`` equals it (used after
-    ``fan/type``: until the reboot, Homewind may still answer ``none``).
-    Homewind answers ``unknown`` while it starts, and nothing at all while it
-    reboots. Gives up after ``timeout`` seconds with ``HomewindError``.
+    With ``want``, keep polling until ``fan_type`` equals it (after ``fan/type``
+    Homewind may still answer ``none`` until it reboots). Retries while Homewind
+    answers ``unknown``, 503, or (with ``retry_unreachable``) not at all; any
+    other error is raised at once. Gives up after ``timeout`` seconds.
     """
     deadline = clock() + timeout
     while True:
+        last_error: Optional[HomewindError] = None
+        kind: Optional[str] = None
         try:
             kind = fan_type(target)
-        except HomewindError:
-            kind = None
+        except HomewindError as exc:
+            retry = exc.status == 503 or (str(exc) == UNREACHABLE and retry_unreachable)
+            if not retry:
+                raise
+            last_error = exc
         if kind is not None and kind != FAN_TYPE_UNKNOWN and (want is None or kind == want):
             return kind
         if clock() >= deadline:
-            raise HomewindError(STARTING if kind == FAN_TYPE_UNKNOWN else RESTART_TIMEOUT)
+            if want is not None:
+                raise HomewindError(RESTART_TIMEOUT)
+            if last_error is not None and str(last_error) == UNREACHABLE:
+                raise HomewindError(UNREACHABLE)
+            raise HomewindError(STARTING)
         sleep(poll)
 
 
@@ -186,21 +198,24 @@ def set_fan_type(
     """Set the fan brand on a Homewind that has none (``fan_type=none``).
 
     ``POST /api/v1/action/fan/type?type=<kind>``. Homewind answers 202 and
-    reboots; this waits until it reports the new type. A 409 means the type was
-    set meanwhile; the current type is returned. The choice stays until a Fan
-    Reset in Homewind, so ask the user first.
+    reboots; this waits (at most ``wait`` seconds in total) until it reports the
+    new type. A 409 ``fan_type_already_set`` means the type was set meanwhile;
+    the current type is returned and may differ from ``kind``, so check it.
+    The choice stays until a Fan Reset in Homewind; ask the user first.
     """
     if kind not in (FAN_TYPE_XIAOMI, FAN_TYPE_DYSON):
         raise ValueError(f"unsupported fan type: {kind!r}")
     host = _host_of(target)
+    started = clock()
     response = _request("POST", host, "/api/v1/action/fan/type", {"type": kind}, timeout)
-    if response.status_code == 409:
+    if response.status_code == 409 and "fan_type_already_set" in response.text:
         return wait_for_fan_type(host, timeout=wait, sleep=sleep, clock=clock)
     if response.status_code != 202:
         raise HomewindError(_error_message(response.status_code, response.text), status=response.status_code)
-    # Give the reboot a head start so the first poll does not hit the old firmware state.
+    # Give the reboot a head start so the first poll does not hit the old state.
     sleep(FAN_TYPE_POLL)
-    return wait_for_fan_type(host, timeout=wait, sleep=sleep, clock=clock, want=kind)
+    left = max(0.0, wait - (clock() - started))
+    return wait_for_fan_type(host, timeout=left, sleep=sleep, clock=clock, want=kind)
 
 
 def add(target: Target, token: str, timeout: float = ACTION_TIMEOUT) -> None:
@@ -210,6 +225,45 @@ def add(target: Target, token: str, timeout: float = ACTION_TIMEOUT) -> None:
     Check ``fan_type`` first (``xiaomi_allowed``); a Dyson Homewind rejects tokens.
     """
     _post(_host_of(target), "/api/v1/action/fan/add", {"token": _token(token)}, timeout)
+
+
+class Cancelled(Exception):
+    """The user left (Sign out, reload) before the add finished."""
+
+
+def add_xiaomi(
+    target: Target,
+    token: str,
+    set_type: bool = False,
+    cancelled: Callable[[], bool] = lambda: False,
+    status: Callable[[str], None] = lambda _text: None,
+) -> None:
+    """Add a Xiaomi token; with ``set_type``, first set an unset Homewind to Xiaomi.
+
+    After ``fan/type`` Homewind reboots. If it still reboots when the token is
+    sent (unreachable), wait for it once more and retry once.
+    """
+    if not set_type:
+        add(target, token)
+        return
+    status(RESTARTING)
+    kind = set_fan_type(target, FAN_TYPE_XIAOMI)
+    if not xiaomi_allowed(kind):
+        raise HomewindError(SET_TO_DYSON if kind == FAN_TYPE_DYSON else FAN_TYPE_NOT_SET)
+    if cancelled():
+        raise Cancelled()
+    status("")
+    try:
+        add(target, token)
+    except HomewindError as exc:
+        if str(exc) != UNREACHABLE:
+            raise
+        status(RESTARTING)
+        wait_for_fan_type(target, want=FAN_TYPE_XIAOMI)
+        if cancelled():
+            raise Cancelled()
+        status("")
+        add(target, token)
 
 
 def update_token(target: Target, old_token: str, new_token: str, timeout: float = ACTION_TIMEOUT) -> None:
@@ -233,10 +287,15 @@ def _request(method: str, host: str, path: str, params: Optional[dict], timeout:
     and for ``fan/add`` the URL carries the token.
     """
     headers = {HEADER: "1"} if method == "POST" else None
+    failed = False
     try:
         return requests.request(method, f"{_base(host)}{path}", params=params, headers=headers, timeout=timeout)
     except requests.RequestException:
-        raise HomewindError(UNREACHABLE) from None
+        failed = True
+    # Raised outside the except block, so the requests error is not even in __context__.
+    if failed:
+        raise HomewindError(UNREACHABLE)
+    raise AssertionError("unreachable")
 
 
 def _info(host: str, timeout: float) -> dict:
@@ -274,7 +333,7 @@ def _error_message(status: int, body: str) -> str:
     if status == 409:
         if "fan_type_not_set" in text:
             return FAN_TYPE_NOT_SET
-        if "full" in text or "no_free_slot" in text:
+        if re.search(r"\bfull\b", text) or "no_free_slot" in text:
             return FULL
         if "maintenance" in text:
             return UPDATING
@@ -348,7 +407,7 @@ def _service_hit(zc: Zeroconf, name: str) -> Optional[tuple]:
     try:
         info = zc.get_service_info(SERVICE_TYPE, name, timeout=2000)
     except Exception as exc:  # noqa: BLE001 - one bad reply should not end the browse
-        _LOGGER.debug("service info %s failed: %s", name, exc)
+        _LOGGER.debug("service info %s failed: %s", name, type(exc).__name__)
         return None
     if info is None:
         return None

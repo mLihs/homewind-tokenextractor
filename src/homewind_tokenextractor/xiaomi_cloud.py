@@ -71,14 +71,14 @@ def retry_on_network_error(max_retries: int = 3, initial_delay: float = 1.0, max
                         requests.exceptions.Timeout,
                         requests.exceptions.RequestException) as e:
                     if attempt == max_retries - 1:
-                        _LOGGER.error(f"Network error after {max_retries} attempts: {e}")
+                        _LOGGER.error("Network error after %s attempts: %s", max_retries, type(e).__name__)
                         raise ConnectionError(
                             f"Failed to connect to Xiaomi Cloud after {max_retries} attempts. "
                             f"Please check your internet connection."
                         ) from e
                     
                     delay = min(initial_delay * (2 ** attempt), max_delay)
-                    _LOGGER.warning(f"Network error on attempt {attempt + 1}/{max_retries}, retrying in {delay}s...")
+                    _LOGGER.warning("Network error on attempt %s/%s, retrying in %ss", attempt + 1, max_retries, delay)
                     time.sleep(delay)
             return None
         return wrapper
@@ -265,7 +265,7 @@ class XiaomiCloudConnector:
         try:
             self._callbacks.log(message)
         except Exception:  # pragma: no cover - defensive
-            _LOGGER.debug("Log callback failed", exc_info=True)
+            _LOGGER.debug("Log callback failed")
 
 class PasswordXiaomiCloudConnector(XiaomiCloudConnector):
     def __init__(self, callbacks: InteractionCallbacks, username: str, password: str) -> None:
@@ -361,9 +361,10 @@ class PasswordXiaomiCloudConnector(XiaomiCloudConnector):
                 if "notificationUrl" in json_resp:
                     verify_url = json_resp["notificationUrl"]
                     return self.do_2fa_email_flow(verify_url)
-                _LOGGER.error("login_step_2: Login failed, server returned: %s", json_resp)
+                failure = json_resp.get("code") if isinstance(json_resp, dict) else "?"
+                _LOGGER.error("login_step_2: Login failed, server code=%s", failure)
         else:
-            _LOGGER.error("login_step_2: HTTP status: %s; Response: %s", response.status_code, response.text[:500])
+            _LOGGER.error("login_step_2: HTTP status: %s", response.status_code)
         return valid
 
     def login_step_3(self) -> bool:
@@ -425,7 +426,7 @@ class PasswordXiaomiCloudConnector(XiaomiCloudConnector):
             "https://account.xiaomi.com/identity/auth/verifyEmail", params=verify_params, data=verify_data, headers=headers
         )
         if r.status_code != 200:
-            _LOGGER.error("verifyEmail failed: status=%s body=%s", r.status_code, r.text[:500])
+            _LOGGER.error("verifyEmail failed: status=%s", r.status_code)
             return False
         try:
             jr = r.json()
@@ -458,7 +459,7 @@ class PasswordXiaomiCloudConnector(XiaomiCloudConnector):
                 if ssec:
                     self._ssecurity = ssec
             except Exception:
-                _LOGGER.debug("Failed to parse extension-pragma", exc_info=True)
+                _LOGGER.debug("Failed to parse extension-pragma")
         if not self._ssecurity:
             _LOGGER.error("extension-pragma header missing ssecurity; cannot continue.")
             return False
@@ -475,7 +476,7 @@ class PasswordXiaomiCloudConnector(XiaomiCloudConnector):
             return False
         r = self._session.get(sts_url, headers=headers, allow_redirects=True)
         if r.status_code != 200:
-            _LOGGER.error("STS did not complete: status=%s body=%s", r.status_code, r.text[:200])
+            _LOGGER.error("STS did not complete: status=%s", r.status_code)
             return False
         self._serviceToken = self._session.cookies.get("serviceToken", domain=".sts.api.io.mi.com")
         if not self._serviceToken:
@@ -559,7 +560,7 @@ class QrCodeXiaomiCloudConnector(XiaomiCloudConnector):
             else:
                 self._emit("QR image callback missing.")
             return True
-        _LOGGER.error("login_step_2: HTTP status: %s; Response: %s", response.status_code, response.text[:500])
+        _LOGGER.error("login_step_2: HTTP status: %s", response.status_code)
         return False
 
     def login_step_3(self) -> bool:
@@ -576,7 +577,7 @@ class QrCodeXiaomiCloudConnector(XiaomiCloudConnector):
                     break
                 continue
             except requests.exceptions.RequestException:
-                _LOGGER.error("Error during QR long polling", exc_info=True)
+                _LOGGER.error("Error during QR long polling")
                 break
             if response.status_code == 200:
                 break
