@@ -144,6 +144,7 @@ def test_unset_homewind_cancel_changes_nothing(qapp, monkeypatch):
 
 
 def test_sign_out_during_the_type_change_sends_no_token(qapp, monkeypatch):
+    monkeypatch.setattr(hc, "FAN_TYPE_POLL", 1.0)  # long head start: sign out lands inside it, also under load
     server = _Server(_info("none"))
     server.after_type = _info("xiaomi")
     try:
@@ -156,3 +157,12 @@ def test_sign_out_during_the_type_change_sends_no_token(qapp, monkeypatch):
         assert not server.last.get("path", "").endswith("/fan/add")
     finally:
         server.close()
+
+
+def test_ui_message_never_shows_an_exception_url():
+    import requests
+
+    leaky = requests.exceptions.ConnectionError("Max retries exceeded with url: /pass/x?hash=SECRETHASH&user=me")
+    assert "SECRETHASH" not in app_module._safe_message(leaky)
+    assert "SECRETHASH" not in app_module._safe_message(RuntimeError("http://x/?ssecurity=SECRET"))
+    assert app_module._safe_message(hc.HomewindError(hc.FULL)) == hc.FULL

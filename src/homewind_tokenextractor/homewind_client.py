@@ -181,8 +181,8 @@ def wait_for_fan_type(
         if clock() >= deadline:
             if want is not None:
                 raise HomewindError(RESTART_TIMEOUT)
-            if last_error is not None and str(last_error) == UNREACHABLE:
-                raise HomewindError(UNREACHABLE)
+            if last_error is not None:
+                raise HomewindError(str(last_error), status=last_error.status)
             raise HomewindError(STARTING)
         sleep(poll)
 
@@ -208,7 +208,7 @@ def set_fan_type(
     host = _host_of(target)
     started = clock()
     response = _request("POST", host, "/api/v1/action/fan/type", {"type": kind}, timeout)
-    if response.status_code == 409 and "fan_type_already_set" in response.text:
+    if response.status_code == 409 and "fan_type_already_set" in response.text.lower():
         return wait_for_fan_type(host, timeout=wait, sleep=sleep, clock=clock)
     if response.status_code != 202:
         raise HomewindError(_error_message(response.status_code, response.text), status=response.status_code)
@@ -256,7 +256,11 @@ def add_xiaomi(
     try:
         add(target, token)
     except HomewindError as exc:
-        if str(exc) != UNREACHABLE:
+        # Right after the reboot Homewind may not answer yet (unreachable), still
+        # start (503), or not have loaded the new type (409 fan_type_not_set).
+        # A read timeout also maps to unreachable; fan/add is idempotent, so a
+        # second send of the same token is harmless.
+        if not (str(exc) in (UNREACHABLE, FAN_TYPE_NOT_SET) or exc.status == 503):
             raise
         status(RESTARTING)
         wait_for_fan_type(target, want=FAN_TYPE_XIAOMI)

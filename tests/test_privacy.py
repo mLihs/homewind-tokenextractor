@@ -112,8 +112,11 @@ def test_log_calls_carry_no_secrets_or_raw_errors():
             if not (isinstance(func, ast.Attribute) and func.attr in LOG_METHODS):
                 continue
             owner = func.value
-            if not (isinstance(owner, ast.Name) and "log" in owner.id.lower()):
+            owner_name = owner.id if isinstance(owner, ast.Name) else owner.attr if isinstance(owner, ast.Attribute) else ""
+            if "log" not in owner_name.lower():
                 continue
+            if func.attr == "exception":
+                problems.append(f"{path.name}:{call.lineno} .exception() logs the traceback")
             for kw in call.keywords:
                 if kw.arg == "exc_info":
                     problems.append(f"{path.name}:{call.lineno} exc_info")
@@ -139,4 +142,31 @@ def test_settings_values_are_not_secrets():
                 leaked = _names_in(call.args[1]) & SECRET_NAMES
                 if leaked:
                     problems.append(f"{path.name}:{call.lineno} {sorted(leaked)}")
+    assert problems == []
+
+
+UI_SINKS = {"emit", "setText", "show_add_error", "_set_error", "print"}
+
+
+def test_ui_texts_do_not_show_raw_exceptions():
+    """Exception text can hold URLs with secrets (Xiaomi login URLs carry the password hash).
+
+    Only ``str(exc)`` of our own exceptions is allowed, and those go through
+    ``_safe_message``; f-strings with an exception never reach the UI or stdout.
+    """
+    problems = []
+    for path in _sources():
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for call in _calls(tree):
+            if _name(call.func) not in UI_SINKS:
+                continue
+            for arg in call.args:
+                if isinstance(arg, ast.JoinedStr):
+                    for value in arg.values:
+                        if isinstance(value, ast.FormattedValue):
+                            inner = value.value
+                            if isinstance(inner, ast.Attribute) and inner.attr == "__name__":
+                                continue
+                            if _names_in(inner) & {"exc", "e", "err", "error"}:
+                                problems.append(f"{path.name}:{call.lineno} exception in f-string")
     assert problems == []

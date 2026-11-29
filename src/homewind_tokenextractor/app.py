@@ -45,7 +45,9 @@ try:
         FAN_TYPE_NONE,
         SET_TO_DYSON,
         UNREACHABLE,
+        Cancelled,
         HomewindDevice,
+        HomewindError,
         add_xiaomi,
         discover,
         probe,
@@ -71,7 +73,9 @@ except ImportError:  # PyInstaller runs this file as a script
         FAN_TYPE_NONE,
         SET_TO_DYSON,
         UNREACHABLE,
+        Cancelled,
         HomewindDevice,
+        HomewindError,
         add_xiaomi,
         discover,
         probe,
@@ -252,9 +256,14 @@ class Worker(QObject):
         except requests.exceptions.Timeout:
             if not self.cancelled:
                 self.failed.emit("Xiaomi did not answer. Try again.")
+        except requests.exceptions.RequestException:
+            # requests.ConnectionError is not the builtin one. Its text holds the URL,
+            # and Xiaomi login URLs carry the password hash and session values.
+            if not self.cancelled:
+                self.failed.emit(NO_CONNECTION)
         except Exception as exc:  # noqa: BLE001
             if not self.cancelled:
-                self.failed.emit(f"Something went wrong: {exc}")
+                self.failed.emit(f"Something went wrong ({type(exc).__name__}). Try again.")
 
 
 # ----------------------------------------------------------------------------
@@ -536,7 +545,18 @@ class _Bg(QObject):
             # A tuple so a missed Homewind (None) still crosses the thread boundary.
             self.done.emit((self._work(),))
         except Exception as exc:  # noqa: BLE001
-            self.failed.emit(str(exc))
+            self.failed.emit(_safe_message(exc))
+
+
+def _safe_message(exc: BaseException) -> str:
+    """Text for the UI. Only our own messages pass through; others could hold a URL."""
+    if isinstance(exc, (HomewindError, PermissionError, Cancelled)):
+        return str(exc)
+    if str(exc) in (NO_CONNECTION, SESSION_ENDED):
+        return str(exc)
+    if isinstance(exc, (requests.exceptions.RequestException, ConnectionError, OSError)):
+        return NO_CONNECTION
+    return f"Something went wrong ({type(exc).__name__}). Try again."
 
 
 def _current_fan_type(device: HomewindDevice) -> str:
@@ -1126,7 +1146,7 @@ class MainWindow(QMainWindow):
                 self,
                 "Set Homewind to Xiaomi?",
                 "This Homewind has no fan brand set yet.\n\n"
-                "Set it to Xiaomi fans? Homewind restarts once (about 30 s). "
+                "Set it to Xiaomi fans? Homewind restarts once; this can take up to a minute. "
                 "To switch brands later, run Fan Reset in Homewind; that removes all fans.",
                 QMessageBox.Yes | QMessageBox.Cancel,
                 QMessageBox.Cancel,
@@ -1304,6 +1324,10 @@ class MainWindow(QMainWindow):
             self._worker.cancelled = True
             self._retired.append(self._worker)
             self._worker = None
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        self._add_seq += 1  # a running add stops before it sends the token
+        super().closeEvent(event)
 
     def _sign_out(self) -> None:
         self._retire_worker()

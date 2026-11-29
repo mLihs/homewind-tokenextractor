@@ -494,3 +494,33 @@ def test_add_to_a_dyson_homewind_maps_to_the_dyson_message(homewind):
     with pytest.raises(HomewindError) as caught:
         add(homewind.host, DYSON_TOKEN)
     assert str(caught.value) == SET_TO_DYSON
+
+
+@pytest.mark.parametrize(
+    "error",
+    [HomewindError(STARTING, status=503), HomewindError(FAN_TYPE_NOT_SET, status=409)],
+)
+def test_add_xiaomi_retries_once_on_503_or_type_not_loaded_yet(monkeypatch, error):
+    calls = _stub_flow(monkeypatch, add_errors=[error])
+    add_xiaomi("x", TOKEN, set_type=True)
+    assert calls == [("type", "xiaomi"), ("add", TOKEN), ("wait", "xiaomi"), ("add", TOKEN)]
+
+
+def test_add_xiaomi_does_not_retry_other_errors(monkeypatch):
+    calls = _stub_flow(monkeypatch, add_errors=[HomewindError(FULL, status=500)])
+    with pytest.raises(HomewindError):
+        add_xiaomi("x", TOKEN, set_type=True)
+    assert calls == [("type", "xiaomi"), ("add", TOKEN)]
+
+
+def test_wait_for_fan_type_keeps_the_maintenance_message(monkeypatch):
+    import homewind_tokenextractor.homewind_client as hc
+
+    def maintenance(target, timeout=2.0):
+        raise HomewindError(UPDATING, status=503)
+
+    monkeypatch.setattr(hc, "fan_type", maintenance)
+    clock = _Clock()
+    with pytest.raises(HomewindError) as caught:
+        wait_for_fan_type("x", timeout=5, sleep=clock.sleep, clock=clock)
+    assert str(caught.value) == UPDATING
