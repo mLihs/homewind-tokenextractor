@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMainWindow,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -38,7 +39,24 @@ from PySide6.QtWidgets import (
 try:
     from . import __version__
     from .fans import ASSETS_DIR, NO_CONNECTION, PLACEHOLDER_IMAGE, SESSION_ENDED, Fan, collect_fans, load_catalog
-    from .homewind_client import ADDED, UNREACHABLE, HomewindDevice, add, discover, probe
+    from .homewind_client import (
+        ADDED,
+        FAN_TYPE_DYSON,
+        FAN_TYPE_NONE,
+        FAN_TYPE_UNKNOWN,
+        FAN_TYPE_XIAOMI,
+        SET_TO_DYSON,
+        UNREACHABLE,
+        HomewindDevice,
+        add,
+        discover,
+        fan_type,
+        probe,
+        quiet_http_logs,
+        set_fan_type,
+        wait_for_fan_type,
+        xiaomi_allowed,
+    )
     from .xiaomi_cloud import InteractionCallbacks, PasswordXiaomiCloudConnector, QrCodeXiaomiCloudConnector
 except ImportError:  # PyInstaller runs this file as a script
     from homewind_tokenextractor import __version__
@@ -51,7 +69,24 @@ except ImportError:  # PyInstaller runs this file as a script
         collect_fans,
         load_catalog,
     )
-    from homewind_tokenextractor.homewind_client import ADDED, UNREACHABLE, HomewindDevice, add, discover, probe
+    from homewind_tokenextractor.homewind_client import (
+        ADDED,
+        FAN_TYPE_DYSON,
+        FAN_TYPE_NONE,
+        FAN_TYPE_UNKNOWN,
+        FAN_TYPE_XIAOMI,
+        SET_TO_DYSON,
+        UNREACHABLE,
+        HomewindDevice,
+        add,
+        discover,
+        fan_type,
+        probe,
+        quiet_http_logs,
+        set_fan_type,
+        wait_for_fan_type,
+        xiaomi_allowed,
+    )
     from homewind_tokenextractor.xiaomi_cloud import (
         InteractionCallbacks,
         PasswordXiaomiCloudConnector,
@@ -263,6 +298,35 @@ class CodeDialog(QDialog):
 # ----------------------------------------------------------------------------
 # Fan tile
 # ----------------------------------------------------------------------------
+CLIPBOARD_CLEAR_MS = 60_000
+_copied: Optional[str] = None
+
+
+def copy_secret(text: str) -> None:
+    """Copy a token; clear the clipboard after a minute, and on quit, if it still holds it.
+
+    The timer hangs on the application, not on a card: a card deleted by Sign out
+    or a reload must not leave the token on the clipboard.
+    """
+    global _copied
+    _copied = text
+    QGuiApplication.clipboard().setText(text)
+    QTimer.singleShot(CLIPBOARD_CLEAR_MS, QGuiApplication.instance(), lambda: clear_copied_secret(text))
+
+
+def clear_copied_secret(text: Optional[str] = None) -> None:
+    """Clear the clipboard if it still holds the copied token (``text``, or the last one)."""
+    global _copied
+    value = text if text is not None else _copied
+    if not value:
+        return
+    clipboard = QGuiApplication.clipboard()
+    if clipboard.text() == value:
+        clipboard.clear()
+    if value == _copied:
+        _copied = None
+
+
 class FanCard(QFrame):
     WIDTH = 240
     COLUMNS = 3
@@ -333,7 +397,7 @@ class FanCard(QFrame):
         layout.addLayout(buttons)
 
     def _copy(self) -> None:
-        QGuiApplication.clipboard().setText(self.fan.token)
+        copy_secret(self.fan.token)
         self.copy_btn.setText("\u2002Copied")
         self.copy_btn.setIcon(icon(_ICON_CHECK, "#FFFFFF"))
         # The card as context: the timer is dropped if Sign out or a reload deletes the card first.
@@ -470,6 +534,14 @@ class _Bg(QObject):
             self.failed.emit(str(exc))
 
 
+def _current_fan_type(device: HomewindDevice) -> str:
+    """``fan_type`` of the Homewind; waits while it still starts (``unknown``)."""
+    kind = fan_type(device)
+    if kind == FAN_TYPE_UNKNOWN:
+        kind = wait_for_fan_type(device)
+    return kind
+
+
 def _homewind_settings() -> QSettings:
     return QSettings("Homewind", "Token Extractor")
 
@@ -518,6 +590,7 @@ class MainWindow(QMainWindow):
         self._homewinds: List[HomewindDevice] = []
         self._scan: Optional[_Bg] = None
         self._held: List[QObject] = []  # cancelled background jobs stay referenced until their thread ends
+        self._add_device: Optional[HomewindDevice] = None
 
         self.stack = QStackedWidget()
         self.setCentralWidget(self.stack)
@@ -983,6 +1056,8 @@ class MainWindow(QMainWindow):
                 self._send(result)
             else:
                 self._ask_for_homewind(UNREACHABLE)
+        elif phase == "check":
+            self._on_fan_type(result)
         elif phase == "add":
             self._add_card.show_added()
             self._add_card = None
@@ -992,7 +1067,7 @@ class MainWindow(QMainWindow):
         if self.sender() is not self._bg or not self._card_alive():
             return
         phase = self._add_phase
-        if phase == "add" and message == UNREACHABLE:
+        if phase in ("check", "add") and message == UNREACHABLE:
             forget_homewind()
             self._add_card.show_add_error(message)
             self._add_card.show_adding(keep_error=True)
@@ -1010,8 +1085,46 @@ class MainWindow(QMainWindow):
 
     def _send(self, device: HomewindDevice) -> None:
         save_homewind(device)
+        self._add_device = device
+        self._run("check", lambda: _current_fan_type(device))
+
+    def _add_token(self, device: HomewindDevice, set_xiaomi: bool = False) -> None:
         token = self._add_card.fan.token
-        self._run("add", lambda: add(device, token))
+
+        def work() -> None:
+            if set_xiaomi:
+                set_fan_type(device, FAN_TYPE_XIAOMI)
+            add(device, token)
+
+        self._run("add", work)
+
+    def _on_fan_type(self, kind: str) -> None:
+        device = self._add_device
+        if device is None:
+            self._stop_add()
+            return
+        if xiaomi_allowed(kind):
+            self._add_token(device)
+            return
+        if kind == FAN_TYPE_NONE:
+            answer = QMessageBox.question(
+                self,
+                "Set Homewind to Xiaomi?",
+                "This Homewind has no fan brand set yet.\n\n"
+                "Set it to Xiaomi fans? Homewind restarts once (about 30 s). "
+                "To switch brands later, run Fan Reset in Homewind; that removes all fans.",
+                QMessageBox.Yes | QMessageBox.Cancel,
+                QMessageBox.Cancel,
+            )
+            if answer != QMessageBox.Yes or not self._card_alive():
+                self._stop_add()
+                return
+            self._add_token(device, set_xiaomi=True)
+            return
+        message = SET_TO_DYSON if kind == FAN_TYPE_DYSON else "Homewind reports an unknown fan brand"
+        self._add_card.show_add_error(message)
+        self._add_card = None
+        self._set_add_enabled(True)
 
     def _ask_for_homewind(self, detail: str) -> None:
         if not self._card_alive():
@@ -1201,6 +1314,7 @@ def load_fonts() -> None:
 
 
 def run() -> None:
+    quiet_http_logs()
     app = QApplication(sys.argv)
     app.setApplicationName("Homewind Token Extractor")
     app.setApplicationVersion(__version__)
@@ -1210,6 +1324,7 @@ def run() -> None:
         app.setWindowIcon(QIcon(str(icon)))
     load_fonts()
     app.setStyleSheet(STYLE)
+    app.aboutToQuit.connect(clear_copied_secret)
     window = MainWindow()
     window.show()
     sys.exit(app.exec())

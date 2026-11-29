@@ -92,7 +92,17 @@ X-Homewind: 1
 1. Klick: Homewind finden (Abschnitt 1), Button zeigt „Adding …“.
 2. `POST fan/add` mit Header.
 3. Stufe A: bei 200 „Added“. Stufe B: alle 1 s `GET fans/list`, höchstens 30 s, bis `connected=1` → „In Homewind“; sonst „Added. Homewind is still looking for the fan.“
-4. Fehler auf der Kachel: 400 → „Token not accepted“; 403 → „Homewind firmware too old or not a Homewind“; 409 → „Homewind is full (4/4)“ oder „Homewind is updating, try again later“ (am `ERR:`-Text unterscheiden); 503 → „Homewind is starting, try again in a moment“; keine Antwort → „Homewind not reachable“ und neue Suche.
+4. Fehler auf der Kachel (Stand 2026-11-29, Homewind antwortet Klartext ohne `ERR:`; der Text entscheidet, nicht nur der Status):
+   - 400 `Invalid fan token` / `Missing required parameter` → „Token not accepted“; 400 `Missing serial, ptype, cred or ip` → „Homewind is set to Dyson fans …“
+   - 403 → „Homewind firmware too old or not a Homewind“
+   - 409 `fan_type_not_set` → „Homewind has no fan brand set yet“; 409 `Maintenance active` → „Homewind is updating, try again later“; 409 `ERR:full` / `no_free_slot` → „Homewind is full (4/4)“
+   - 500 `Failed to add fan` → „Homewind is full (4/4)“ (Firmware 2.x; Doku sagt 409)
+   - 503 → „Homewind is starting, try again in a moment“; 503 mit `MAINTENANCE_MODE` → „Homewind is updating …“
+   - keine Antwort → „Homewind not reachable“ und neue Suche
+
+**Herstellertyp (ab Homewind mit Dyson-Treiber):** Vor `fan/add` liest der Extraktor `fan_type` aus `system/info`. Zeile fehlt (Firmware bis 2.5.0) oder `xiaomi` → hinzufügen. `dyson` → nicht senden, Hinweis auf Fan Reset. `none` → Rückfrage, dann `POST fan/type?type=xiaomi` (202, Neustart), warten bis `fan_type=xiaomi` (max. 30 s), dann hinzufügen. `unknown` → warten, bis Homewind gestartet ist. `fan/reset` ruft der Extraktor nie auf.
+
+**Datenschutz:** Der Extraktor schreibt keine Dateien. Gespeichert wird nur, welcher Homewind zuletzt genutzt wurde (Host, Hostname, Adresse). Ein kopierter Token wird nach 60 s und beim Beenden aus der Zwischenablage gelöscht, wenn er noch drin steht. `urllib3` loggt nicht unter WARNING, weil seine Zeilen die URL mit dem Token enthalten. `tests/test_privacy.py` prüft das statisch.
 
 ## Sicherheit
 

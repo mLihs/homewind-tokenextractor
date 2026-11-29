@@ -19,12 +19,21 @@ from homewind_tokenextractor.homewind_client import (
     TOKEN_NOT_ACCEPTED,
     UNREACHABLE,
     UPDATING,
+    FAN_TYPE_NOT_SET,
+    RESTART_TIMEOUT,
+    SET_TO_DYSON,
     HomewindError,
+    _error_message,
     _homewind_hostname,
     add,
     discover,
+    fan_type,
     probe,
+    quiet_http_logs,
+    set_fan_type,
     update_token,
+    wait_for_fan_type,
+    xiaomi_allowed,
 )
 
 TOKEN = "0123456789abcdef0123456789abcdef"
@@ -46,6 +55,9 @@ class _Server:
     def __init__(self, info: bytes) -> None:
         self.info = info
         self.last = {}
+        self.type_posts = []
+        self.type_answer = 202
+        self.after_type = None  # info bytes served after a successful fan/type
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -66,6 +78,15 @@ class _Server:
                     self._send(403, b"Forbidden")
                     return
                 token = (query.get("token") or [""])[0]
+                if parsed.path.endswith("/fan/type"):
+                    outer.type_posts.append((query.get("type") or [""])[0])
+                    if outer.type_answer == 202:
+                        if outer.after_type is not None:
+                            outer.info = outer.after_type
+                        self._send(202, b'{"ok":true,"job":"restart"}')
+                    else:
+                        self._send(409, b'{"ok":false,"error":"fan_type_already_set"}')
+                    return
                 if parsed.path.endswith("/fan/update"):
                     if "oldToken" not in query or "newToken" not in query:
                         self._send(400, b"Missing oldToken or token parameter")
@@ -99,7 +120,7 @@ class _Server:
 
 def _add_response(token: str):
     if token == FULL_TOKEN:
-        return 409, b"ERR:full"
+        return 500, b"Failed to add fan"
     if token == MAINT_TOKEN:
         return 409, b"Maintenance active"
     if token == START_TOKEN:
@@ -107,7 +128,7 @@ def _add_response(token: str):
     if token == FORBIDDEN_TOKEN:
         return 403, b"Forbidden"
     if token == REFUSED_TOKEN:
-        return 500, b"Failed to add fan"
+        return 500, b"Internal error"
     if token != TOKEN:
         return 400, b"Invalid fan token"
     return 200, b"OK"
@@ -168,7 +189,7 @@ def test_add_sends_the_header_and_token(homewind):
 def test_add_error_messages(homewind):
     cases = [
         ("xyz", TOKEN_NOT_ACCEPTED, None),
-        (FULL_TOKEN, FULL, 409),
+        (FULL_TOKEN, FULL, 500),
         (MAINT_TOKEN, UPDATING, 409),
         (START_TOKEN, STARTING, 503),
         (FORBIDDEN_TOKEN, FIRMWARE_TOO_OLD, 403),
@@ -209,3 +230,148 @@ def test_unreachable_homewind():
         add("127.0.0.1:1", TOKEN, timeout=0.5)
     assert str(caught.value) == UNREACHABLE
     assert caught.value.status is None
+
+
+# -- fan type (Homewind with Dyson support) ----------------------------------------
+
+def _info(fan: str = None, ready: str = "1") -> bytes:
+    lines = ["name=Homewind", "version=2.6.0", f"ready={ready}"]
+    if fan is not None:
+        lines.append(f"fan_type={fan}")
+    return ("\n".join(lines) + "\n").encode()
+
+
+class _Clock:
+    """Fake time so the reboot waits run instantly."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_fan_type_line_missing_means_legacy_firmware(homewind):
+    assert fan_type(homewind.host) == ""
+    assert xiaomi_allowed("")
+
+
+def test_fan_type_values():
+    for value, allowed in (("xiaomi", True), ("dyson", False), ("none", False), ("unknown", False)):
+        server = _Server(_info(value))
+        try:
+            assert fan_type(server.host) == value
+            assert xiaomi_allowed(value) is allowed
+        finally:
+            server.close()
+
+
+def test_fan_type_unreachable():
+    with pytest.raises(HomewindError) as caught:
+        fan_type("127.0.0.1:1", timeout=0.5)
+    assert str(caught.value) == UNREACHABLE
+
+
+def test_wait_for_fan_type_gives_up_while_unknown():
+    server = _Server(_info("unknown"))
+    clock = _Clock()
+    try:
+        with pytest.raises(HomewindError) as caught:
+            wait_for_fan_type(server.host, timeout=10, poll=2.5, sleep=clock.sleep, clock=clock)
+        assert str(caught.value) == STARTING
+    finally:
+        server.close()
+
+
+def test_wait_for_fan_type_times_out_when_unreachable():
+    clock = _Clock()
+    with pytest.raises(HomewindError) as caught:
+        wait_for_fan_type("127.0.0.1:1", timeout=5, poll=2.5, sleep=clock.sleep, clock=clock)
+    assert str(caught.value) == RESTART_TIMEOUT
+
+
+def test_set_fan_type_posts_with_header_and_waits_for_the_new_type():
+    server = _Server(_info("none"))
+    server.after_type = _info("xiaomi")
+    clock = _Clock()
+    try:
+        assert set_fan_type(server.host, "xiaomi", sleep=clock.sleep, clock=clock) == "xiaomi"
+        assert server.type_posts == ["xiaomi"]
+        assert server.last["header"] == "1"
+    finally:
+        server.close()
+
+
+def test_set_fan_type_keeps_waiting_while_homewind_still_says_none():
+    server = _Server(_info("none"))  # never switches
+    clock = _Clock()
+    try:
+        with pytest.raises(HomewindError) as caught:
+            set_fan_type(server.host, "xiaomi", wait=10, sleep=clock.sleep, clock=clock)
+        assert str(caught.value) == RESTART_TIMEOUT
+    finally:
+        server.close()
+
+
+def test_set_fan_type_409_returns_the_current_type():
+    server = _Server(_info("dyson"))
+    server.type_answer = 409
+    clock = _Clock()
+    try:
+        assert set_fan_type(server.host, "xiaomi", sleep=clock.sleep, clock=clock) == "dyson"
+    finally:
+        server.close()
+
+
+def test_set_fan_type_rejects_other_values():
+    with pytest.raises(ValueError):
+        set_fan_type("127.0.0.1:1", "none")
+
+
+@pytest.mark.parametrize(
+    "status, body, message",
+    [
+        (400, "Invalid fan token", TOKEN_NOT_ACCEPTED),
+        (400, "Missing required parameter", TOKEN_NOT_ACCEPTED),
+        (400, "Missing serial, ptype, cred or ip", SET_TO_DYSON),
+        (409, "fan_type_not_set", FAN_TYPE_NOT_SET),
+        (409, "Maintenance active", UPDATING),
+        (409, "ERR:full", FULL),
+        (409, "no_free_slot", FULL),
+        (409, "something new", REFUSED),
+        (500, "Failed to add fan", FULL),
+        (500, "boom", REFUSED),
+        (503, "System not ready", STARTING),
+        (503, "Fan controller not available", STARTING),
+        (503, '{"error":"MAINTENANCE_MODE","reason":"ota"}', UPDATING),
+        (403, "Forbidden", FIRMWARE_TOO_OLD),
+    ],
+)
+def test_error_mapping_follows_the_homewind_answers(status, body, message):
+    assert _error_message(status, body) == message
+
+
+# -- no secrets in logs or exceptions -------------------------------------------------
+
+def test_unreachable_add_does_not_leak_the_token(caplog):
+    caplog.set_level("DEBUG")
+    with pytest.raises(HomewindError) as caught:
+        add("127.0.0.1:1", TOKEN, timeout=0.5)
+    exc = caught.value
+    chain = []
+    while exc is not None:
+        chain.append(repr(exc))
+        exc = exc.__cause__ or (None if exc.__suppress_context__ else exc.__context__)
+    assert TOKEN not in " ".join(chain)
+    assert TOKEN not in caplog.text
+
+
+def test_failed_add_does_not_log_the_token(homewind, caplog):
+    quiet_http_logs()  # the app calls this at start
+    caplog.set_level("DEBUG")
+    with pytest.raises(HomewindError):
+        add(homewind.host, FULL_TOKEN)
+    assert FULL_TOKEN not in caplog.text
