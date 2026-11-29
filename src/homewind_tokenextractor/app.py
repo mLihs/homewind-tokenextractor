@@ -585,7 +585,8 @@ def _homewind_line(text: str, name: str) -> QLabel:
 
 
 def _usable_for_xiaomi(device: HomewindDevice) -> bool:
-    return device.brand in (FAN_TYPE_XIAOMI, FAN_TYPE_NONE)
+    # "unknown" = still starting; the brand check before adding waits for it.
+    return device.brand != FAN_TYPE_DYSON
 
 
 def _homewind_settings() -> QSettings:
@@ -656,8 +657,17 @@ class MainWindow(QMainWindow):
     # -- start: Homewinds on the network and the two brands ------------------
     def _build_start(self) -> QWidget:
         page = QWidget()
-        outer = QVBoxLayout(page)
-        outer.setContentsMargins(32, 32, 32, 24)
+        page_layout = QVBoxLayout(page)
+        page_layout.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        page_layout.addWidget(scroll)
+        content = QWidget()
+        scroll.setWidget(content)
+        outer = QVBoxLayout(content)
+        outer.setContentsMargins(24, 32, 24, 24)
         outer.setSpacing(16)
         title = QLabel("Homewind Token Extractor")
         title.setObjectName("title")
@@ -683,6 +693,12 @@ class MainWindow(QMainWindow):
         band.addWidget(self.start_find_btn)
         band.addStretch(1)
         outer.addLayout(band)
+        self.start_error = QLabel("")
+        self.start_error.setObjectName("error")
+        self.start_error.setAlignment(Qt.AlignHCenter)
+        self.start_error.setWordWrap(True)
+        self.start_error.hide()
+        outer.addWidget(self.start_error)
 
         tiles = QHBoxLayout()
         tiles.setSpacing(16)
@@ -695,7 +711,8 @@ class MainWindow(QMainWindow):
         ):
             tile = QFrame()
             tile.setObjectName("brandTile")
-            tile.setFixedWidth(300)
+            tile.setMinimumWidth(220)
+            tile.setMaximumWidth(300)
             box = QVBoxLayout(tile)
             box.setContentsMargins(20, 20, 20, 20)
             box.setSpacing(10)
@@ -743,6 +760,7 @@ class MainWindow(QMainWindow):
 
     def _open_xiaomi(self) -> None:
         self._set_error("")
+        self.start_error.hide()
         self.stack.setCurrentWidget(self.login_page)
 
     def _back_to_start(self) -> None:
@@ -769,7 +787,7 @@ class MainWindow(QMainWindow):
                 lines.addWidget(_homewind_line(f"{device.label} · starting", "homewindLineOff"))
             others = [d for d in self._homewinds if d.brand not in (brand, FAN_TYPE_NONE, "unknown")]
             note = self.brand_notes[brand]
-            if not matching and not free and others:
+            if not matching and not free and others and (brand == FAN_TYPE_XIAOMI or DYSON_ENABLED):
                 note.setText(
                     "Your Homewind is set to another brand. You can still copy tokens; to add these "
                     "fans, run Fan Reset in Homewind (this removes its fans) and choose this brand."
@@ -1039,6 +1057,7 @@ class MainWindow(QMainWindow):
         bg.done.connect(self._on_scan_done)
         bg.failed.connect(self._on_scan_failed)
         self._scan = bg
+        self._set_add_enabled(True)  # off while the search runs; one search at a time
         bg.start()
 
     def _on_scan_done(self, payload: object) -> None:
@@ -1058,6 +1077,7 @@ class MainWindow(QMainWindow):
         self._restore_find_btn()
         self._xiaomi_blocked = False
         self._render_brand_homewinds()
+        self._set_add_enabled(self._add_card is None)
 
     def _show_homewinds(self, devices: List[HomewindDevice], select_host: str = "") -> None:
         previous = self._selected_homewind()
@@ -1239,7 +1259,7 @@ class MainWindow(QMainWindow):
         result = payload[0]
         phase = self._add_phase
         if phase == "saved":
-            if isinstance(result, HomewindDevice):
+            if isinstance(result, HomewindDevice) and _usable_for_xiaomi(result):
                 self._send(result)
             else:
                 self._discover()
@@ -1259,7 +1279,7 @@ class MainWindow(QMainWindow):
                 dialog = ChooseHomewindDialog(devices, self)
                 chosen = dialog.chosen() if dialog.exec() == QDialog.Accepted else None
                 if chosen is not None:
-                    self._show_homewinds(devices, select_host=chosen.host)
+                    self._show_homewinds(found, select_host=chosen.host)
                     self._send(chosen)
                 else:
                     self._stop_add()
@@ -1303,7 +1323,6 @@ class MainWindow(QMainWindow):
         self._set_add_enabled(True)
 
     def _send(self, device: HomewindDevice) -> None:
-        save_homewind(device)
         self._add_device = device
         self._run("check", lambda: _current_fan_type(device))
 
@@ -1326,6 +1345,7 @@ class MainWindow(QMainWindow):
     def _on_fan_type(self, kind: str) -> None:
         device = self._add_device
         if xiaomi_allowed(kind):
+            save_homewind(device)  # only a Homewind that takes Xiaomi fans is remembered
             self._add_token(device)
             return
         if kind == FAN_TYPE_NONE:
@@ -1341,6 +1361,7 @@ class MainWindow(QMainWindow):
             if answer != QMessageBox.Yes or not self._card_alive():
                 self._stop_add()
                 return
+            save_homewind(device)
             self._add_token(device, set_xiaomi=True)
             return
         message = SET_TO_DYSON if kind == FAN_TYPE_DYSON else "Homewind reports an unknown fan brand"
@@ -1380,7 +1401,7 @@ class MainWindow(QMainWindow):
         for card in self._cards:
             if card is self._add_card and not enabled:
                 continue
-            card.add_btn.setEnabled(enabled and not self._xiaomi_blocked)
+            card.add_btn.setEnabled(enabled and not self._xiaomi_blocked and self._scan is None)
             card.add_btn.setToolTip(SET_TO_DYSON if self._xiaomi_blocked else "")
 
     # -- flow ----------------------------------------------------------------
@@ -1484,7 +1505,8 @@ class MainWindow(QMainWindow):
         self._reload = None
         if message == SESSION_ENDED:
             self._sign_out()
-            self._set_error(message)
+            self.start_error.setText(message)
+            self.start_error.show()
             return
         self.reload_btn.setEnabled(self._add_card is None)
         self.fans_error.setText(message)

@@ -77,6 +77,7 @@ def close_windows(qapp):
 def _window(qapp, monkeypatch, answer=QMessageBox.Yes):
     monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *a, **k: answer))
     monkeypatch.setattr(app_module, "save_homewind", lambda device: None)  # keep the real settings untouched
+    monkeypatch.setattr(app_module, "load_saved_homewind", lambda: None)
     window = app_module.MainWindow()
     fan = Fan("1", "Fan", "dmaker.fan.p33", "Smart Standing Fan 2 Pro", TOKEN, "", True, "de", Path("x"))
     card = app_module.FanCard(fan)
@@ -225,3 +226,75 @@ def test_xiaomi_tile_opens_sign_in_and_back_returns(qapp, monkeypatch):
     assert window.stack.currentWidget() is window.login_page
     window._back_to_start()
     assert window.stack.currentWidget() is window.start_page
+
+
+
+def test_starting_homewind_does_not_block_adding(qapp, monkeypatch):
+    window, card = _window(qapp, monkeypatch)
+    window._add_card = None
+    window._show_homewinds([_device("unknown", 4)])
+    assert not window._xiaomi_blocked
+    assert card.add_btn.isEnabled()
+    assert window.homewind_status.text() != hc.SET_TO_DYSON
+
+
+def test_failed_rescan_unblocks_add(qapp, monkeypatch):
+    window, card = _window(qapp, monkeypatch)
+    window._add_card = None
+    window._show_homewinds([_device("dyson", 2)])
+    assert not card.add_btn.isEnabled()
+    window._scan = object()
+    monkeypatch.setattr(window, "sender", lambda: window._scan)
+    window._on_scan_failed("No Homewind found on this network.")
+    assert card.add_btn.isEnabled()
+
+
+def test_add_is_off_while_a_search_runs(qapp, monkeypatch):
+    window, card = _window(qapp, monkeypatch)
+    window._add_card = None
+    window._show_homewinds([_device("xiaomi", 1)])
+    assert card.add_btn.isEnabled()
+    window._scan = object()
+    window._set_add_enabled(True)
+    assert not card.add_btn.isEnabled()
+    window._scan = None
+
+
+def test_discover_pick_keeps_dyson_homewinds_on_the_start_page(qapp, monkeypatch):
+    window, card = _window(qapp, monkeypatch)
+    found = [_device("xiaomi", 1), _device("dyson", 2), _device("xiaomi", 3)]
+    monkeypatch.setattr(app_module.ChooseHomewindDialog, "exec", lambda self: app_module.QDialog.Accepted)
+    monkeypatch.setattr(app_module.ChooseHomewindDialog, "chosen", lambda self: found[0])
+    monkeypatch.setattr(window, "_send", lambda device: None)
+    window._bg = object()
+    monkeypatch.setattr(window, "sender", lambda: window._bg)
+    window._add_phase = "discover"
+    window._on_bg_done((found,))
+    assert [d.host for d in window._homewinds] == [d.host for d in found]
+    assert any("00000002" in line for line in _lines(window, "dyson"))
+
+
+def test_saved_dyson_homewind_falls_back_to_search(qapp, monkeypatch):
+    window, card = _window(qapp, monkeypatch)
+    searched = []
+    monkeypatch.setattr(window, "_discover", lambda: searched.append(True))
+    window._bg = object()
+    monkeypatch.setattr(window, "sender", lambda: window._bg)
+    window._add_phase = "saved"
+    window._on_bg_done((_device("dyson", 2),))
+    assert searched == [True]
+
+
+def test_session_ended_message_is_visible_on_the_start_page(qapp, monkeypatch):
+    window, card = _window(qapp, monkeypatch)
+    window._reload = object()
+    monkeypatch.setattr(window, "sender", lambda: window._reload)
+    window._on_reload_failed(app_module.SESSION_ENDED)
+    assert window.stack.currentWidget() is window.start_page
+    assert window.start_error.text() == app_module.SESSION_ENDED
+    assert window.start_error.isVisibleTo(window.start_page)
+
+
+def test_start_page_fits_the_minimum_window_width(qapp, monkeypatch):
+    window, _card = _window(qapp, monkeypatch)
+    assert window.start_page.minimumSizeHint().width() <= 560
