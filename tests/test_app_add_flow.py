@@ -13,7 +13,10 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-pytest.importorskip("PySide6.QtWidgets")
+try:
+    import PySide6.QtWidgets  # noqa: F401
+except ImportError as exc:  # e.g. libEGL missing on a bare CI runner
+    pytest.skip(f"PySide6 cannot load here: {exc}", allow_module_level=True)
 _probe = subprocess.run(
     [sys.executable, "-c", "from PySide6.QtWidgets import QApplication; QApplication([])"],
     env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
