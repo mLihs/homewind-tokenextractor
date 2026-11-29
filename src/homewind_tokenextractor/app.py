@@ -97,6 +97,10 @@ QPushButton#link {{ border: none; background: transparent; color: {SECONDARY}; p
 QPushButton#link:hover {{ color: {INK}; }}
 QPushButton#iconBtn {{ padding: 0; min-width: 38px; max-width: 38px; min-height: 38px; max-height: 38px; }}
 QPushButton#iconBtn:hover {{ background: #F3F6FB; }}
+QPushButton#homewindChip {{ background: #FCFCFE; border-radius: 10px; padding: 0 12px;
+                            min-height: 36px; max-height: 36px; font-size: 13px; font-weight: 500; }}
+QPushButton#homewindChip:checked {{ border: 2px solid {PINK}; background: #FFF5F9; }}
+QPushButton#findBtn {{ padding: 0 12px; min-height: 36px; max-height: 36px; font-size: 13px; }}
 QFrame#segmentBar {{ background: #DDE4F0; border-radius: 10px; }}
 QPushButton#segment {{ border: none; background: transparent; color: {SECONDARY}; border-radius: 6px; min-height: 32px; }}
 QPushButton#segment:checked {{ background: #FCFCFE; color: {INK}; }}
@@ -122,6 +126,8 @@ _ICON_SIGN_OUT = (
     '<path d="m16 17 5-5-5-5"/>'
     '<path d="M21 12H9"/>'
 )
+_ICON_SEARCH = '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>'
+FIND_LABEL = "\u2002Search for Homewind"
 
 
 def icon(paths: str, color: str, size: int = 16) -> QIcon:
@@ -387,7 +393,7 @@ class FindHomewindDialog(QDialog):
         self.input.returnPressed.connect(self._use)
         layout.addWidget(self.input)
         row = QHBoxLayout()
-        search = QPushButton("Search again")
+        search = QPushButton("Search for Homewind")
         search.clicked.connect(self._search)
         use = QPushButton("Use this address")
         use.setObjectName("primary")
@@ -509,6 +515,8 @@ class MainWindow(QMainWindow):
         self._add_phase = ""
         self._connector = None
         self._reload: Optional[_Bg] = None
+        self._homewinds: List[HomewindDevice] = []
+        self._scan: Optional[_Bg] = None
         self._held: List[QObject] = []  # cancelled background jobs stay referenced until their thread ends
 
         self.stack = QStackedWidget()
@@ -687,6 +695,28 @@ class MainWindow(QMainWindow):
         head.addLayout(titles, 1)
         head.addLayout(actions)
         layout.addLayout(head)
+
+        band = QHBoxLayout()
+        band.setSpacing(8)
+        band.addStretch(1)
+        self.homewind_status = QLabel("")
+        self.homewind_status.setObjectName("muted")
+        band.addWidget(self.homewind_status)
+        self._chips = QHBoxLayout()
+        self._chips.setSpacing(8)
+        self._chip_group = QButtonGroup(self)
+        self._chip_group.setExclusive(True)
+        band.addLayout(self._chips)
+        self.find_btn = QPushButton(FIND_LABEL)
+        self.find_btn.setObjectName("findBtn")
+        self.find_btn.setIcon(icon(_ICON_SEARCH, INK))
+        self.find_btn.setIconSize(QSize(16, 16))
+        self.find_btn.setCursor(Qt.PointingHandCursor)
+        self.find_btn.setToolTip("Look on your home network for Homewind")
+        self.find_btn.clicked.connect(self._scan_homewinds)
+        band.addWidget(self.find_btn)
+        band.addStretch(1)
+        layout.addLayout(band)
         layout.addSpacing(8)
 
         self.scroll = QScrollArea()
@@ -735,6 +765,91 @@ class MainWindow(QMainWindow):
         self.fans_error.hide()
         self.reload_btn.setEnabled(self._add_card is None)
         self.stack.setCurrentWidget(self.fans_page)
+
+    def _scan_homewinds(self) -> None:
+        if self._scan is not None or self._add_card is not None:
+            return
+        self.find_btn.setEnabled(False)
+        self.find_btn.setText("\u2002Searching …")
+        if not self._homewinds:
+            self.homewind_status.setText("Looking for Homewind …")
+            self.homewind_status.show()
+        bg = _Bg(discover)
+        bg.done.connect(self._on_scan_done)
+        bg.failed.connect(self._on_scan_failed)
+        self._scan = bg
+        bg.start()
+
+    def _on_scan_done(self, payload: object) -> None:
+        if self.sender() is not self._scan:
+            return
+        self._scan = None
+        self._show_homewinds(list(payload[0] or []))
+
+    def _on_scan_failed(self, message: str) -> None:
+        if self.sender() is not self._scan:
+            return
+        self._scan = None
+        self._clear_homewind_chips()
+        self._homewinds = []
+        self.homewind_status.setText(message or "No Homewind found on this network.")
+        self.homewind_status.show()
+        self._restore_find_btn()
+
+    def _show_homewinds(self, devices: List[HomewindDevice], select_host: str = "") -> None:
+        previous = self._selected_homewind()
+        self._clear_homewind_chips()
+        self._homewinds = devices
+        self._restore_find_btn()
+        if not devices:
+            self.homewind_status.setText("No Homewind found on this network.")
+            self.homewind_status.show()
+            return
+        self.homewind_status.hide()
+        saved = load_saved_homewind()
+        prefer = select_host or (previous.host if previous is not None else (saved[0] if saved else ""))
+        chosen: Optional[QPushButton] = None
+        only: Optional[QPushButton] = None
+        for index, device in enumerate(devices):
+            chip = QPushButton(device.label)
+            chip.setObjectName("homewindChip")
+            chip.setMaximumWidth(240)
+            chip.setCheckable(True)
+            chip.setCursor(Qt.PointingHandCursor)
+            chip.setToolTip(f"{device.label}\nAdd fans to this Homewind")
+            chip.setProperty("index", index)
+            self._chip_group.addButton(chip)
+            self._chips.addWidget(chip)
+            if only is None:
+                only = chip
+            if device.host == prefer:
+                chosen = chip
+        if chosen is None and len(devices) == 1:
+            chosen = only
+        if chosen is not None:
+            chosen.setChecked(True)
+
+    def _clear_homewind_chips(self) -> None:
+        for button in list(self._chip_group.buttons()):
+            self._chip_group.removeButton(button)
+            button.setParent(None)
+            button.deleteLater()
+
+    def _restore_find_btn(self) -> None:
+        self.find_btn.setText(FIND_LABEL)
+        self.find_btn.setEnabled(self._add_card is None)
+
+    def _selected_homewind(self) -> Optional[HomewindDevice]:
+        button = self._chip_group.checkedButton()
+        if button is None:
+            return None
+        try:
+            index = int(button.property("index"))
+        except (TypeError, ValueError):
+            return None
+        if 0 <= index < len(self._homewinds):
+            return self._homewinds[index]
+        return None
 
     def _drop_cards(self) -> None:
         for card in self._cards:
@@ -803,6 +918,20 @@ class MainWindow(QMainWindow):
         self._add_card = card
         card.show_adding()
         self._set_add_enabled(False)
+        chosen = self._selected_homewind()
+        if chosen is not None:
+            self._send(chosen)
+            return
+        if len(self._homewinds) > 1:
+            dialog = ChooseHomewindDialog(self._homewinds, self)
+            if dialog.exec() == QDialog.Accepted and dialog.chosen():
+                self._send(dialog.chosen())
+            else:
+                self._stop_add()
+            return
+        if len(self._homewinds) == 1:
+            self._send(self._homewinds[0])
+            return
         saved = load_saved_homewind()
         if saved:
             host, hostname, address = saved
@@ -834,18 +963,23 @@ class MainWindow(QMainWindow):
                 self._discover()
         elif phase == "discover":
             devices = list(result or [])
+            self._show_homewinds(devices)
             if not devices:
                 self._ask_for_homewind("")
             elif len(devices) == 1:
                 self._send(devices[0])
             else:
                 dialog = ChooseHomewindDialog(devices, self)
-                if dialog.exec() == QDialog.Accepted and dialog.chosen():
-                    self._send(dialog.chosen())
+                chosen = dialog.chosen() if dialog.exec() == QDialog.Accepted else None
+                if chosen is not None:
+                    self._show_homewinds(devices, select_host=chosen.host)
+                    self._send(chosen)
                 else:
                     self._stop_add()
         elif phase == "manual":
             if isinstance(result, HomewindDevice):
+                known = [device for device in self._homewinds if device.host != result.host]
+                self._show_homewinds(known + [result], select_host=result.host)
                 self._send(result)
             else:
                 self._ask_for_homewind(UNREACHABLE)
@@ -905,6 +1039,7 @@ class MainWindow(QMainWindow):
 
     def _set_add_enabled(self, enabled: bool) -> None:
         self.reload_btn.setEnabled(enabled and self._reload is None)
+        self.find_btn.setEnabled(enabled and self._scan is None)
         for card in self._cards:
             if card is self._add_card and not enabled:
                 continue
@@ -980,6 +1115,7 @@ class MainWindow(QMainWindow):
         if worker.connector is not None:
             self._connector = worker.connector
         self.show_fans(fans)
+        self._scan_homewinds()
 
     def _reload_fans(self) -> None:
         if self._connector is None or self._reload is not None or self._add_card is not None:
@@ -1046,6 +1182,13 @@ class MainWindow(QMainWindow):
             self._reload = None
         self._connector = None
         self._add_card = None
+        if self._scan is not None:
+            self._held.append(self._scan)
+            self._scan = None
+        self._clear_homewind_chips()
+        self._homewinds = []
+        self.homewind_status.setText("")
+        self._restore_find_btn()
         self.password.clear()
         self._drop_cards()
         self._layout_cards()

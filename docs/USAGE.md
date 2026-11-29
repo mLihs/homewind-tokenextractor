@@ -10,7 +10,7 @@ Download the build for your system from a [GitHub Actions](../.github/workflows/
 
 On macOS the app is not signed with an Apple developer certificate. The first time you open a new build, right-click `HomewindTokenExtractor.app`, choose **Open**, then **Open** again. A normal double-click is blocked.
 
-The first time you click **Add to Homewind**, macOS asks for permission to find devices on the local network. Allow it. The search does not run when the app starts, only when you click. On Windows the firewall may ask the same question the first time.
+The first time you sign in, the app looks for Homewind and macOS asks for permission to find devices on the local network. Allow it. The search does not run before you sign in. On Windows the firewall may ask the same question the first time.
 
 ## Sign in
 
@@ -36,6 +36,8 @@ The list contains only fans Homewind can control. Each tile shows the name from 
 - **Copy token** puts the 32-character token on the clipboard. The button shows **Copied** for a moment.
 - **Add to Homewind** sends that token to a Homewind on the network.
 
+Under the title, each Homewind on the network is a small tile, for example `Homewind a1b2c3d4 · 192.168.1.40`. The tile with the pink border receives the next fan. One Homewind is selected on its own. **Search for Homewind**, next to the tiles, looks on the network again.
+
 The two icons at the top right are **Reload fans** (circular arrows) and **Sign out** (arrow out of a door). Point at an icon to see its name.
 
 **Reload fans** asks Xiaomi for the list again with the same sign-in. It does not ask for the password again. **Cancel** on that waiting screen returns to the list you already had. The button is disabled while a fan is being added. If Xiaomi has ended the sign-in in the meantime, the app goes back to the sign-in page and shows **Xiaomi ended the sign-in. Sign in again.**
@@ -48,9 +50,9 @@ If your fan is missing, it is either not in this Xiaomi account or its model is 
 
 Homewind and this computer must be on the same LAN. The app looks for hosts whose name starts with `homewind-`, then checks `GET /api/v1/system/info` for `name=Homewind` and `ready=1`.
 
-1. If you have added a fan before, that Homewind is tried first. When it answers, the token is sent there and no list is shown, even if other Homewinds are on the network.
-2. Otherwise the app searches for a few seconds. One Homewind is used immediately. More than one opens **Choose a Homewind**. The label looks like `Homewind a1b2c3d4 · 192.168.1.40`. The choice is remembered.
-3. None found opens **Homewind not found**. **Search again** tries once more. **Use this address** takes an IP address or a hostname such as `homewind-a1b2c3d4.local`.
+1. The Homewind tiles under the title are filled in after you sign in. The selected tile, pink border, is where **Add to Homewind** sends the token. With more than one and none selected, **Choose a Homewind** opens. The choice is remembered and selected next time.
+2. **Search for Homewind** looks on the network again and replaces the tiles.
+3. None found opens **Homewind not found** when you add a fan. **Search for Homewind** tries once more. **Use this address** takes an IP address or a hostname such as `homewind-a1b2c3d4.local`.
 
 A successful add changes the button to **Added**. Sending the same token again is fine: Homewind accepts it and does not take a second slot.
 
