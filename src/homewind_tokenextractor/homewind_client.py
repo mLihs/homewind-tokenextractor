@@ -72,6 +72,16 @@ class HomewindDevice:
     address: str
     hostname: str
     version: str
+    fan_type: str = FAN_TYPE_LEGACY  # as in system/info; "" = firmware without the line
+
+    @property
+    def brand(self) -> str:
+        """``xiaomi``, ``dyson``, ``none`` (not chosen) or ``unknown``. Legacy firmware is Xiaomi."""
+        if self.fan_type in (FAN_TYPE_LEGACY, FAN_TYPE_XIAOMI):
+            return FAN_TYPE_XIAOMI
+        if self.fan_type in (FAN_TYPE_DYSON, FAN_TYPE_NONE):
+            return self.fan_type
+        return FAN_TYPE_UNKNOWN
 
     @property
     def label(self) -> str:
@@ -104,7 +114,13 @@ def probe(
         return None
     hostname = hostname or _hostname_of(host)
     address = address or _address_of(host)
-    return HomewindDevice(host=host, address=address, hostname=hostname, version=info.get("version", ""))
+    return HomewindDevice(
+        host=host,
+        address=address,
+        hostname=hostname,
+        version=info.get("version", ""),
+        fan_type=info.get("fan_type", FAN_TYPE_LEGACY).strip().lower(),
+    )
 
 
 def discover(

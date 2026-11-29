@@ -39,6 +39,12 @@ def qapp():
 
 
 @pytest.fixture(autouse=True)
+def no_real_network(monkeypatch):
+    """The window searches at start; keep that off the real network in tests."""
+    monkeypatch.setattr(app_module, "discover", lambda *a, **k: [])
+
+
+@pytest.fixture(autouse=True)
 def fast_polls(monkeypatch):
     monkeypatch.setattr(hc, "FAN_TYPE_POLL", 0.05)
     # The defaults of wait_for_fan_type were bound at import; make the waits short.
@@ -166,3 +172,56 @@ def test_ui_message_never_shows_an_exception_url():
     assert "SECRETHASH" not in app_module._safe_message(leaky)
     assert "SECRETHASH" not in app_module._safe_message(RuntimeError("http://x/?ssecurity=SECRET"))
     assert app_module._safe_message(hc.HomewindError(hc.FULL)) == hc.FULL
+
+
+
+def _device(fan_type, n=1):
+    return hc.HomewindDevice(
+        host=f"192.168.1.{n}", address=f"192.168.1.{n}", hostname=f"homewind-0000000{n}.local", version="2.6.0",
+        fan_type=fan_type,
+    )
+
+
+def _lines(window, brand):
+    layout = window.brand_lists[brand]
+    return [layout.itemAt(i).widget().text() for i in range(layout.count())]
+
+
+def test_start_page_assigns_homewinds_to_brands(qapp, monkeypatch):
+    window, _card = _window(qapp, monkeypatch)
+    assert window.stack.currentWidget() is window.start_page
+    window._show_homewinds([_device("", 1), _device("dyson", 2), _device("none", 3), _device("unknown", 4)])
+    xiaomi, dyson = _lines(window, "xiaomi"), _lines(window, "dyson")
+    assert any("00000001" in line for line in xiaomi)
+    assert not any("00000001" in line for line in dyson)
+    assert any("00000002" in line for line in dyson)
+    assert any("00000003" in line and "no brand" in line for line in xiaomi)
+    assert any("00000003" in line and "no brand" in line for line in dyson)
+    assert any("00000004" in line and "starting" in line for line in xiaomi)
+    assert not window._xiaomi_blocked
+
+
+def test_only_dyson_homewinds_block_adding_but_not_copying(qapp, monkeypatch):
+    window, card = _window(qapp, monkeypatch)
+    window._add_card = None
+    window._show_homewinds([_device("dyson", 2)])
+    assert window._xiaomi_blocked
+    assert not card.add_btn.isEnabled()
+    assert card.copy_btn.isEnabled()
+    assert window.brand_notes["xiaomi"].isVisibleTo(window.start_page)
+    assert window._chip_group.buttons() == []
+
+
+def test_dyson_homewinds_get_no_chip_on_the_fans_page(qapp, monkeypatch):
+    window, _card = _window(qapp, monkeypatch)
+    window._show_homewinds([_device("xiaomi", 1), _device("dyson", 2)])
+    labels = [b.text() for b in window._chip_group.buttons()]
+    assert len(labels) == 1 and "00000001" in labels[0]
+
+
+def test_xiaomi_tile_opens_sign_in_and_back_returns(qapp, monkeypatch):
+    window, _card = _window(qapp, monkeypatch)
+    window.xiaomi_btn.click()
+    assert window.stack.currentWidget() is window.login_page
+    window._back_to_start()
+    assert window.stack.currentWidget() is window.start_page
