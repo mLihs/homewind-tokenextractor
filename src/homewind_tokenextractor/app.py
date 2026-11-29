@@ -586,7 +586,7 @@ def _homewind_line(text: str, name: str) -> QLabel:
 
 def _usable_for_xiaomi(device: HomewindDevice) -> bool:
     # "unknown" = still starting; the brand check before adding waits for it.
-    return device.brand != FAN_TYPE_DYSON
+    return device.brand in (FAN_TYPE_XIAOMI, FAN_TYPE_NONE, "unknown")
 
 
 def _homewind_settings() -> QSettings:
@@ -785,6 +785,9 @@ class MainWindow(QMainWindow):
                 lines.addWidget(_homewind_line(f"{device.label} · no brand set yet", "homewindLine"))
             for device in starting:
                 lines.addWidget(_homewind_line(f"{device.label} · starting", "homewindLineOff"))
+            if brand == FAN_TYPE_XIAOMI:
+                for device in [d for d in self._homewinds if d.brand == "other"]:
+                    lines.addWidget(_homewind_line(f"{device.label} · other brand ({device.fan_type})", "homewindLineOff"))
             others = [d for d in self._homewinds if d.brand not in (brand, FAN_TYPE_NONE, "unknown")]
             note = self.brand_notes[brand]
             if not matching and not free and others and (brand == FAN_TYPE_XIAOMI or DYSON_ENABLED):
@@ -1262,6 +1265,8 @@ class MainWindow(QMainWindow):
             if isinstance(result, HomewindDevice) and _usable_for_xiaomi(result):
                 self._send(result)
             else:
+                if isinstance(result, HomewindDevice):
+                    forget_homewind()  # set to another brand by now; do not try it again
                 self._discover()
         elif phase == "discover":
             found = list(result or [])
@@ -1402,7 +1407,13 @@ class MainWindow(QMainWindow):
             if card is self._add_card and not enabled:
                 continue
             card.add_btn.setEnabled(enabled and not self._xiaomi_blocked and self._scan is None)
-            card.add_btn.setToolTip(SET_TO_DYSON if self._xiaomi_blocked else "")
+            if self._xiaomi_blocked:
+                card.add_btn.setToolTip(SET_TO_DYSON)
+            elif self._scan is not None:
+                card.add_btn.setToolTip("Searching for Homewind …")
+            else:
+                card.add_btn.setToolTip("")
+        self.start_find_btn.setEnabled(enabled and self._scan is None)
 
     # -- flow ----------------------------------------------------------------
     def _sign_in_password(self) -> None:

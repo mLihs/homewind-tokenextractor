@@ -297,4 +297,15 @@ def test_session_ended_message_is_visible_on_the_start_page(qapp, monkeypatch):
 
 def test_start_page_fits_the_minimum_window_width(qapp, monkeypatch):
     window, _card = _window(qapp, monkeypatch)
-    assert window.start_page.minimumSizeHint().width() <= 560
+    scroll = window.start_page.findChild(app_module.QScrollArea)
+    assert scroll.widget().minimumSizeHint().width() <= 560
+
+
+
+def test_foreign_brand_is_not_shown_as_starting_and_not_usable(qapp, monkeypatch):
+    window, _card = _window(qapp, monkeypatch)
+    window._show_homewinds([_device("ikea", 7)])
+    lines = _lines(window, "xiaomi")
+    assert any("other brand" in line for line in lines)
+    assert not any("starting" in line for line in lines)
+    assert window._chip_group.buttons() == []

@@ -52,6 +52,7 @@ FAN_TYPE_XIAOMI = "xiaomi"
 FAN_TYPE_DYSON = "dyson"
 FAN_TYPE_NONE = "none"
 FAN_TYPE_UNKNOWN = "unknown"
+BRAND_OTHER = "other"
 
 Target = Union["HomewindDevice", str]
 
@@ -76,12 +77,15 @@ class HomewindDevice:
 
     @property
     def brand(self) -> str:
-        """``xiaomi``, ``dyson``, ``none`` (not chosen) or ``unknown``. Legacy firmware is Xiaomi."""
+        """``xiaomi``, ``dyson``, ``none`` (not chosen), ``unknown`` (starting) or ``other``.
+
+        Legacy firmware (no ``fan_type`` line) is Xiaomi; ``other`` is a brand this app does not know.
+        """
         if self.fan_type in (FAN_TYPE_LEGACY, FAN_TYPE_XIAOMI):
             return FAN_TYPE_XIAOMI
-        if self.fan_type in (FAN_TYPE_DYSON, FAN_TYPE_NONE):
+        if self.fan_type in (FAN_TYPE_DYSON, FAN_TYPE_NONE, FAN_TYPE_UNKNOWN):
             return self.fan_type
-        return FAN_TYPE_UNKNOWN
+        return BRAND_OTHER
 
     @property
     def label(self) -> str:
