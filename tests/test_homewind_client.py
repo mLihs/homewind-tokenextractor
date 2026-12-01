@@ -9,6 +9,7 @@ import requests
 
 from homewind_tokenextractor.homewind_client import (
     DISCOVER_TIMEOUT,
+    FAN_SETUP_RUNNING,
     FIRMWARE_TOO_OLD,
     FULL,
     HEADER,
@@ -19,6 +20,7 @@ from homewind_tokenextractor.homewind_client import (
     TOKEN_NOT_ACCEPTED,
     UNREACHABLE,
     UPDATING,
+    USE_FAN_SETUP,
     HomewindError,
     _homewind_hostname,
     add,
@@ -36,6 +38,8 @@ START_TOKEN = "5" * 32
 FORBIDDEN_TOKEN = "0" * 32
 MISSING_TOKEN = "c" * 32
 REFUSED_TOKEN = "e" * 32
+LOCKED_TOKEN = "1" * 32
+SETUP_TOKEN = "2" * 32
 
 INFO_READY = b"name=Homewind\nversion=1.8.2\nready=1\n"
 INFO_STARTING = b"name=Homewind\nversion=1.8.2\nready=0\n"
@@ -108,6 +112,10 @@ def _add_response(token: str):
         return 403, b"Forbidden"
     if token == REFUSED_TOKEN:
         return 500, b"Failed to add fan"
+    if token == LOCKED_TOKEN:
+        return 409, b'{"ok":false,"error":"fan_setup_required"}'
+    if token == SETUP_TOKEN:
+        return 503, b'{"ok":false,"error":"fan_setup"}'
     if token != TOKEN:
         return 400, b"Invalid fan token"
     return 200, b"OK"
@@ -173,6 +181,8 @@ def test_add_error_messages(homewind):
         (START_TOKEN, STARTING, 503),
         (FORBIDDEN_TOKEN, FIRMWARE_TOO_OLD, 403),
         (REFUSED_TOKEN, REFUSED, 500),
+        (LOCKED_TOKEN, USE_FAN_SETUP, 409),
+        (SETUP_TOKEN, FAN_SETUP_RUNNING, 503),
     ]
     for token, message, status in cases:
         with pytest.raises(HomewindError) as caught:

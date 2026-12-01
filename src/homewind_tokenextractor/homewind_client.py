@@ -35,6 +35,8 @@ STARTING = "Homewind is starting, try again in a moment"
 UNREACHABLE = "Homewind not reachable"
 NOT_IN_HOMEWIND = "Fan is not in Homewind"
 REFUSED = "Homewind refused the request"
+USE_FAN_SETUP = "Use Setup Fans in Homewind (copy the token)"
+FAN_SETUP_RUNNING = "Fan setup running: enter the token there"
 ADDED = "Added"
 
 Target = Union["HomewindDevice", str]
@@ -153,11 +155,16 @@ def _error_message(status: int, body: str) -> str:
     if status == 404:
         return NOT_IN_HOMEWIND
     if status == 409:
+        # Homewind 3.0 adds fans only in its fan setup mode; the token is entered there by hand.
+        if "fan_setup_required" in body:
+            return USE_FAN_SETUP
         # F3: "full" is 409 with ERR:full. Any other 409 is maintenance.
         if "err:full" in body.lower():
             return FULL
         return UPDATING
     if status == 503:
+        if '"error":"fan_setup"' in body:
+            return FAN_SETUP_RUNNING
         return STARTING
     return REFUSED
 

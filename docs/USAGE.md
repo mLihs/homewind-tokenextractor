@@ -66,6 +66,8 @@ The red line on the tile is the failure:
 | Homewind is updating, try again later | Homewind is in maintenance. |
 | Homewind is starting, try again in a moment | Homewind is up but not ready. |
 | Homewind firmware too old or not a Homewind | The device answered, but it is not a Homewind that accepts this request. |
+| Use Setup Fans in Homewind (copy the token) | Homewind 3.0 or newer adds fans only in its fan setup mode. Click **Copy token**, open **Setup Fans** in the Homewind web UI and enter the token there. |
+| Fan setup running: enter the token there | The fan setup mode is already running on Homewind. Enter the token on its setup page. |
 | Homewind refused the request | Homewind returned another error. |
 
 **Cancel** in the search dialog leaves the tile on **Add to Homewind**.
