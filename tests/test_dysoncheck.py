@@ -12,8 +12,8 @@ from homewind_dysoncheck.mqtt import build_connect, build_publish
 from homewind_dysoncheck.cloud import DysonDevice
 from homewind_dysoncheck.runner import run_check
 
-from tests.fake_dyson_broker import BrokerConfig, FakeDysonBroker
-from tests.fake_dyson_cloud import CRED_A, CRED_B, CRED_C, EMAIL, PASSWORD, TOKEN, encrypt, start
+from fake_dyson_broker import BrokerConfig, FakeDysonBroker
+from fake_dyson_cloud import CRED_A, CRED_B, CRED_C, EMAIL, PASSWORD, TOKEN, encrypt, start
 
 SERIAL = "Y5D-EU-RFA0001A"
 STAGE5 = (
