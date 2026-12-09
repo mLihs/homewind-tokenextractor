@@ -41,7 +41,7 @@ Nothing is saved on the computer. The e-mail, password, login token and the fan'
 
 When a version is published, the Mac disk image is `HomewindDysonCheck-macOS.dmg` and the Windows zip is `HomewindDysonCheck-Windows.zip`.
 
-Dyson Check is not a Dyson product and is not affiliated with or endorsed by Dyson. It signs in through Dyson's unofficial interfaces, which Dyson's terms of use do not allow, and controls the fan over its local MQTT broker. The test switches the fan and, on Hot+Cool models, briefly its heater. Use it at your own risk; it is provided as is, without warranty.
+Dyson Check is an independent tool, not affiliated with or endorsed by Dyson. It signs in to your Dyson account the way the MyDyson app does and then talks to the fan directly on your home network (its local MQTT broker). Dyson's terms of use do not provide for this. The test switches the fan and, on Hot+Cool models, briefly its heater. Use it at your own risk; it is provided as is, without warranty.
 
 ## For developers
 

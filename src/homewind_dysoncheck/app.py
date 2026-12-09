@@ -292,8 +292,9 @@ class MainWindow(QMainWindow):
         privacy.setWordWrap(True)
         form.addWidget(privacy)
         disclaimer = QLabel(
-            "Kein Produkt von Dyson und nicht mit Dyson verbunden. Die App nutzt inoffizielle "
-            "Schnittstellen von Dyson, die laut Dysons Nutzungsbedingungen nicht erlaubt sind. "
+            "Ein unabhängiges Werkzeug, nicht von Dyson. Es meldet sich wie die MyDyson-App bei "
+            "deinem Konto an und spricht dann direkt im Heimnetz mit deinem Lüfter. Dysons "
+            "Nutzungsbedingungen sehen das nicht vor. "
             "Der Test schaltet den Lüfter und bei Heizlüftern kurz die Heizung. "
             "Nutzung auf eigene Gefahr, ohne Gewähr."
         )

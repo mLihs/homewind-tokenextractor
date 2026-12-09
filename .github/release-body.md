@@ -57,7 +57,7 @@ Compatibility: Windows 10 (1809+) and Windows 11.
 - Windows: extract the zip and run `HomewindDysonCheck.exe` inside the folder.
 - Sign in with your Dyson account, pick the fan, click **Test starten**, then **Log speichern** and send us the file.
 
-The test switches the fan and, on Hot+Cool models, briefly its heater. Dyson Check uses Dyson's unofficial interfaces, which Dyson's terms of use do not allow.
+The test switches the fan and, on Hot+Cool models, briefly its heater. Dyson Check is an independent tool: it signs in the way the MyDyson app does and then talks to the fan on your home network. Dyson's terms of use do not provide for this.
 
 ## General use
 
