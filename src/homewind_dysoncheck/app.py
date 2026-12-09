@@ -27,12 +27,12 @@ from PySide6.QtWidgets import (
 try:
     from . import __version__
     from .cloud import DysonClient, DysonCloudError, DysonDevice
-    from .discover import find_fans
+    from .discover import find_fans, is_lan_ipv4
     from .runner import Report, run_check
 except ImportError:  # PyInstaller runs this file as a script
     from homewind_dysoncheck import __version__
     from homewind_dysoncheck.cloud import DysonClient, DysonCloudError, DysonDevice
-    from homewind_dysoncheck.discover import find_fans
+    from homewind_dysoncheck.discover import find_fans, is_lan_ipv4
     from homewind_dysoncheck.runner import Report, run_check
 
 INK = "#132237"
@@ -464,7 +464,12 @@ class MainWindow(QMainWindow):
         if device is None:
             return
         found = self._found.get(device.serial.upper())
-        if found:
+        if found and not found[0]:
+            self.ip.clear()
+            self.search_status.setText(
+                "Für diesen Lüfter haben mehrere Adressen geantwortet. Bitte die IP aus dem Router eintragen."
+            )
+        elif found:
             self.ip.setText(found[0])
             self.search_status.setText(f"Im Netzwerk gefunden. mDNS-Präfix {found[1]} (nicht das Topic).")
 
@@ -478,6 +483,9 @@ class MainWindow(QMainWindow):
         host = self.ip.text().strip()
         if not host:
             self.status.setText("Bitte die IP-Adresse eintragen oder im Netzwerk suchen.")
+            return
+        if not is_lan_ipv4(host):
+            self.status.setText("Bitte eine IP-Adresse aus dem Heimnetz eintragen, z. B. 192.168.1.20.")
             return
         self._report = None
         self._cancel = threading.Event()

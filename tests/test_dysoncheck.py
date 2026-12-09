@@ -306,3 +306,22 @@ def test_target_state_already_set_is_confirmed_by_query():
         assert report.failed == 0
     finally:
         broker.stop()
+
+
+def test_mqtt_length_field_is_capped_at_every_byte():
+    import pytest
+    from homewind_dysoncheck.mqtt import MqttError, pop_packet
+
+    with pytest.raises(MqttError):
+        pop_packet(bytearray(b"\x30\x80\x80\x80\x7f"))  # announces about 266 MB
+
+
+def test_discovery_keeps_only_one_lan_address_per_fan():
+    from homewind_dysoncheck.discover import is_lan_ipv4, resolve
+
+    assert is_lan_ipv4("192.168.178.171") and is_lan_ipv4("10.0.0.5") and is_lan_ipv4("169.254.1.2")
+    for bad in ("8.8.8.8", "127.0.0.1", "0.0.0.0", "224.0.0.1", "fe80::1", "fan.local", ""):
+        assert not is_lan_ipv4(bad)
+    found = resolve({"A": ({"192.168.1.20"}, "438"), "B": ({"192.168.1.20", "192.168.1.66"}, "527")})
+    assert found["A"] == ("192.168.1.20", "438")
+    assert found["B"] == ("", "527")

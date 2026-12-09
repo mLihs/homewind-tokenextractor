@@ -82,6 +82,11 @@ def build_disconnect() -> bytes:
     return bytes([0xE0, 0x00])
 
 
+MAX_PACKET = 256 * 1024
+# Bounds one poll() so a peer that never stops sending cannot stall the test.
+_MAX_READ_PER_POLL = 2 * MAX_PACKET
+
+
 def pop_packet(buf: bytearray) -> bytes | None:
     """Remove one full MQTT packet from `buf`, or return None if it is incomplete."""
     if len(buf) < 2:
@@ -97,11 +102,11 @@ def pop_packet(buf: bytearray) -> bytes | None:
         encoded = buf[pos]
         pos += 1
         value += (encoded & 127) * multiplier
+        if value > MAX_PACKET:
+            raise MqttError("MQTT-Paket zu lang")
         if (encoded & 128) == 0:
             break
         multiplier *= 128
-        if value > 256 * 1024:
-            raise MqttError("MQTT-Paket zu lang")
     total = pos + value
     if len(buf) < total:
         return None
@@ -194,8 +199,9 @@ class MqttClient:
         if chunk == b"":
             raise MqttError("Lüfter hat die Verbindung geschlossen")
         self._buf.extend(chunk)
+        read = len(chunk)
         sock.settimeout(0.05)
-        while True:
+        while read < _MAX_READ_PER_POLL:
             try:
                 more = sock.recv(16384)
             except socket.timeout:
@@ -205,7 +211,10 @@ class MqttClient:
             if not more:
                 break
             self._buf.extend(more)
+            read += len(more)
         self._drain()
+        if len(self._buf) > MAX_PACKET + 5:
+            raise MqttError("MQTT-Daten zu lang")
 
     def disconnect(self) -> None:
         sock = self._sock
