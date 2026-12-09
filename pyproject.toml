@@ -16,6 +16,7 @@ dev = ["pytest", "pyinstaller"]
 
 [project.scripts]
 homewind-tokenextractor = "homewind_tokenextractor.app:run"
+homewind-dysoncheck = "homewind_dysoncheck.app:run"
 
 [tool.setuptools.packages.find]
 where = ["src"]
