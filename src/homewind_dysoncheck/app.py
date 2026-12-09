@@ -79,6 +79,17 @@ LOG_NOTICE = (
     "Von der Seriennummer nur die letzten 4 Zeichen."
 )
 
+# Fixed card width: a wrapped QLabel's minimum height is computed too small, so
+# login texts get their height pinned for this width (see _pin_height).
+LOGIN_CARD_WIDTH = 460
+_LOGIN_TEXT_WIDTH = LOGIN_CARD_WIDTH - 48
+
+
+def _pin_height(label: QLabel) -> None:
+    label.ensurePolished()  # the style sheet sets font size and padding
+    label.setMinimumHeight(label.heightForWidth(_LOGIN_TEXT_WIDTH) if label.text() else 0)
+
+
 HEAT_HINT = (
     "Der Lüfter heizt gleich kurz. Danach stellt der Test den vorherigen Zustand wieder her."
 )
@@ -188,8 +199,8 @@ class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("Homewind Dyson Check")
-        self.resize(860, 720)
-        self.setMinimumSize(640, 560)
+        self.resize(860, 780)
+        self.setMinimumWidth(640)  # the height follows the page content
         self._client: DysonClient | None = None
         self._login: _Login | None = None
         self._search: _Search | None = None
@@ -221,7 +232,7 @@ class MainWindow(QMainWindow):
         outer.addStretch(1)
         card = QFrame()
         card.setObjectName("card")
-        card.setMaximumWidth(460)
+        card.setFixedWidth(LOGIN_CARD_WIDTH)
         form = QVBoxLayout(card)
         form.setContentsMargins(24, 24, 24, 24)
         form.setSpacing(12)
@@ -239,9 +250,11 @@ class MainWindow(QMainWindow):
         self.email.returnPressed.connect(self._request_code)
         self.country = QLineEdit("DE")
         self.country.setPlaceholderText("Land, z. B. DE")
-        self.country.setMaximumWidth(160)
-        form.addWidget(self.email)
-        form.addWidget(self.country)
+        self.country.setFixedWidth(80)
+        account_row = QHBoxLayout()
+        account_row.addWidget(self.email, 1)
+        account_row.addWidget(self.country)
+        form.addLayout(account_row)
         self.code_btn = QPushButton("Code senden")
         self.code_btn.setObjectName("primary")
         self.code_btn.clicked.connect(self._request_code)
@@ -273,8 +286,7 @@ class MainWindow(QMainWindow):
         login_safe.setWordWrap(True)
         form.addWidget(login_safe)
         privacy = QLabel(
-            "E-Mail, Passwort und die Zugangsdaten des Lüfters werden nicht gespeichert "
-            "und nicht ins Log geschrieben. Gesprochen wird nur mit Dyson und, beim Test, mit dem Lüfter."
+            "Nichts wird gespeichert. Die App spricht nur mit Dyson und, beim Test, mit dem Lüfter."
         )
         privacy.setObjectName("muted")
         privacy.setWordWrap(True)
@@ -291,6 +303,9 @@ class MainWindow(QMainWindow):
         version = QLabel(f"Version {__version__}")
         version.setObjectName("muted")
         form.addWidget(version)
+        for label in card.findChildren(QLabel):
+            if label.wordWrap():
+                _pin_height(label)
         outer.addWidget(card, alignment=Qt.AlignHCenter)
         outer.addStretch(2)
         return page
@@ -567,6 +582,7 @@ class MainWindow(QMainWindow):
 
     def _show_login_error(self, message: str) -> None:
         self.login_error.setText(message)
+        _pin_height(self.login_error)
         self.login_error.setVisible(bool(message))
 
     def _set_login_busy(self, busy: bool) -> None:
