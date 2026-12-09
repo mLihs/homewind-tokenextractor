@@ -259,7 +259,7 @@ class MainWindow(QMainWindow):
         self.code_btn.setObjectName("primary")
         self.code_btn.clicked.connect(self._request_code)
         form.addWidget(self.code_btn)
-        self.code_hint = QLabel("Dyson schickt einen Code an diese E-Mail.")
+        self.code_hint = QLabel("Dyson hat dir einen Code an diese E-Mail geschickt.")
         self.code_hint.setObjectName("muted")
         self.code_hint.setWordWrap(True)
         self.code_hint.hide()
