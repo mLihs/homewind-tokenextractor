@@ -50,6 +50,8 @@ QLabel#subtitle {{ color: {SECONDARY}; font-size: 14px; }}
 QLabel#muted {{ color: {MUTED}; font-size: 13px; }}
 QLabel#error {{ color: #D70054; font-size: 13px; }}
 QLabel#heat {{ background: #FFF5F9; color: #D70054; border: 1px solid #F7A3C2; border-radius: 8px; padding: 8px 12px; }}
+QLabel#safe {{ background: #E8F8EF; color: #0B5D33; border: 1px solid #9ED9B8; border-radius: 8px;
+               padding: 10px 14px; font-size: 18px; font-weight: 700; }}
 QFrame#card {{ background: #FCFCFE; border: 1px solid rgba(19, 34, 55, 0.08); border-radius: 20px; }}
 QLineEdit, QPlainTextEdit, QListWidget {{
     background: #FCFCFE; border: 1px solid #D1DAEB; border-radius: 8px; padding: 8px 12px; }}
@@ -333,6 +335,13 @@ class MainWindow(QMainWindow):
         self.status.setObjectName("subtitle")
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
+        safe = QLabel(
+            "Im Log stehen keine Passwörter, keine Zugangsdaten und keine Seriennummer "
+            "(nur deren letzte 4 Zeichen)."
+        )
+        safe.setObjectName("safe")
+        safe.setWordWrap(True)
+        layout.addWidget(safe)
         self.log_view = QPlainTextEdit()
         self.log_view.setReadOnly(True)
         self.log_view.setPlaceholderText("Das Log erscheint hier.")
