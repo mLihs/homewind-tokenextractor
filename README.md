@@ -28,9 +28,22 @@ When a version is published, open the Releases page of this repository and downl
 - Windows: `HomewindTokenExtractor-Windows.zip`. Unzip it and run **HomewindTokenExtractor.exe** inside the folder.
 - Linux: `HomewindTokenExtractor-Linux.tar.gz`. Unpack it and run the program inside.
 
+## Homewind Dyson Check
+
+A second app in this repository, version 0.1.0. It checks whether a Dyson fan accepts the commands Homewind sends. Those commands come from the `DysonFanAsync` library, which has been tried with a TP09 only. Other models (for example a Hot+Cool) are the reason this app exists.
+
+1. Open the app and sign in with your Dyson account: e-mail, the code Dyson sends, then the code and your password.
+2. Pick a fan. The app looks for it on the home network. If it does not find it, type the fan's IP address.
+3. Click **Test starten**. The fan runs through a few speeds, switches off, and — only if it can heat — heats for a moment. It is put back as it was.
+4. Click **Log speichern** and send us that file.
+
+Nothing is saved on the computer. The e-mail, password, login token and the fan's local password stay in memory only for the test, and they are not written into the log. The log hides the serial number (only the last four characters remain). The app talks only to Dyson, to sign in and list fans, and to the fan you picked. It does not send the log anywhere by itself.
+
+When a version is published, the Mac disk image is `HomewindDysonCheck-macOS.dmg` and the Windows zip is `HomewindDysonCheck-Windows.zip`.
+
 ## For developers
 
-Pushes to `main` and pull requests run [GitHub Actions](.github/workflows/build.yml), which uploads a Mac, Windows, and Linux build. A version tag such as `v0.1.1` also publishes those files as a GitHub Release: a Mac disk image, a Windows zip, and a Linux archive.
+Pushes to `main` and pull requests run [GitHub Actions](.github/workflows/build.yml), which uploads a Mac, Windows, and Linux build of the Token Extractor, plus Mac and Windows builds of Dyson Check. A version tag such as `v0.1.1` also publishes those files as a GitHub Release.
 
 ### Run from source
 
@@ -38,6 +51,7 @@ Pushes to `main` and pull requests run [GitHub Actions](.github/workflows/build.
 python3 -m venv .venv && source .venv/bin/activate
 pip install .
 homewind-tokenextractor        # or: python -m homewind_tokenextractor
+homewind-dysoncheck            # or: python -m homewind_dysoncheck
 ```
 
 ### Build
@@ -48,6 +62,8 @@ pyinstaller HomewindTokenExtractor.spec --clean -y
 ```
 
 The Mac app uses `icon.icns`, and Windows and Linux use `icon.ico`. Both are made by `tools/make_icons.py` from the Homewind wind mark. Run it on a Mac with `.venv/bin/python tools/make_icons.py` after the logo changes.
+
+Homewind Dyson Check is a separate program in `src/homewind_dysoncheck` (version 0.1.0, `homewind-dysoncheck`). Build it with `pyinstaller HomewindDysonCheck.spec --clean -y`. The Token Extractor stays on its own version.
 
 ### Fans shown
 

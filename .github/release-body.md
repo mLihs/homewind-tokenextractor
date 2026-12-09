@@ -49,6 +49,10 @@ Compatibility: Windows 10 (1809+) and Windows 11.
 - Make executable: `chmod +x HomewindTokenExtractor/HomewindTokenExtractor`
 - Run: `./HomewindTokenExtractor/HomewindTokenExtractor`
 
+## Homewind Dyson Check
+
+`HomewindDysonCheck-macOS.dmg` and `HomewindDysonCheck-Windows.zip` are the fan check (its version is shown in the app). See the README.
+
 ## General use
 
 This software is provided "as is" without warranties. The authors are not liable for any damages or issues arising from use.
