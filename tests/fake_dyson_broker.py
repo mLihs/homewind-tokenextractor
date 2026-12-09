@@ -218,16 +218,19 @@ class FakeDysonBroker:
             unchanged = self.state == before
         if unchanged and self.cfg.silent_when_unchanged:
             return
-        self._send_status(sock, topics, "STATE-CHANGE")
+        self._send_status(sock, topics, "STATE-CHANGE", before)
 
-    def _send_status(self, sock: socket.socket, topics: list[str], msg: str) -> None:
+    def _send_status(self, sock: socket.socket, topics: list[str], msg: str, before: dict | None = None) -> None:
         if self.status_topic not in topics:
             return
         with self.lock:
             body = {
                 "msg": msg,
                 "time": "2026-01-01T00:00:00.000Z",
-                "product-state": dict(self.state),
+                # Like a real TP09: STATE-CHANGE sends [old, new] per field.
+                "product-state": dict(self.state)
+                if before is None
+                else {key: [before.get(key, value), value] for key, value in self.state.items()},
             }
             if self.cfg.echo_serial:
                 body["serialNumber"] = self.cfg.serial

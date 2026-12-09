@@ -213,6 +213,9 @@ def test_run_passes_and_log_has_no_secrets():
         assert '"fpwr":"OFF"' in bodies[-1]
         assert "hmod" not in bodies[-1]
         assert any(step.name == "Stufe 5" and step.ok for step in report.steps)
+        # [old, new] pairs in STATE-CHANGE are read directly, no fallback query needed
+        assert not any("per Abfrage" in step.detail for step in report.steps)
+        assert any(step.name == "Wiederherstellen" and step.ok for step in report.steps)
         assert "Heizfähig: nein" in text
     finally:
         broker.stop()

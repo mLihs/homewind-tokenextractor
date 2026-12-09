@@ -50,7 +50,10 @@ def _product_state(payload: str) -> dict | None:
     if not isinstance(msg, dict) or msg.get("msg") not in _STATE_MSGS:
         return None
     state = msg.get("product-state")
-    return state if isinstance(state, dict) else None
+    if not isinstance(state, dict):
+        return None
+    # STATE-CHANGE reports each field as [old, new] (seen on a real TP09).
+    return {key: value[-1] if isinstance(value, list) and value else value for key, value in state.items()}
 
 
 def _norm_speed(value: object) -> str | None:
@@ -126,7 +129,8 @@ def run_check(
     log(f"Homewind Dyson Check {__version__}")
     log(f"Name: {device.name or '—'}")
     log(f"Modell: {device.model or '—'}")
-    log(f"Cloud-Typ: {device.type or '—'}{(' ' + device.variant) if device.variant else ''}")
+    variant = device.variant if device.variant and not (device.type or "").endswith(device.variant) else ""
+    log(f"Cloud-Typ: {device.type or '—'}{(' ' + variant) if variant else ''}")
     log(f"Topic-Präfix: {device.mqtt_type or '—'}")
     log(f"Firmware: {device.firmware or '—'}")
     log(f"mDNS-Präfix: {mdns_prefix or 'nicht gefunden'}")
