@@ -74,6 +74,11 @@ QPushButton#link {{ border: none; background: transparent; color: {SECONDARY}; p
 QPushButton#link:hover {{ color: {INK}; }}
 """
 
+LOG_NOTICE = (
+    "Im Log stehen keine Passwörter und keine Zugangsdaten. "
+    "Von der Seriennummer nur die letzten 4 Zeichen."
+)
+
 HEAT_HINT = (
     "Der Lüfter heizt gleich kurz. Danach stellt der Test den vorherigen Zustand wieder her."
 )
@@ -263,6 +268,10 @@ class MainWindow(QMainWindow):
         self.login_error.setWordWrap(True)
         self.login_error.hide()
         form.addWidget(self.login_error)
+        login_safe = QLabel(LOG_NOTICE)
+        login_safe.setObjectName("safe")
+        login_safe.setWordWrap(True)
+        form.addWidget(login_safe)
         privacy = QLabel(
             "E-Mail, Passwort und die Zugangsdaten des Lüfters werden nicht gespeichert "
             "und nicht ins Log geschrieben. Gesprochen wird nur mit Dyson und, beim Test, mit dem Lüfter."
@@ -344,10 +353,7 @@ class MainWindow(QMainWindow):
         self.status.setObjectName("subtitle")
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
-        safe = QLabel(
-            "Im Log stehen keine Passwörter und keine Zugangsdaten. "
-            "Von der Seriennummer nur die letzten 4 Zeichen."
-        )
+        safe = QLabel(LOG_NOTICE)
         safe.setObjectName("safe")
         safe.setWordWrap(True)
         layout.addWidget(safe)
