@@ -35,6 +35,8 @@ class BrokerConfig:
     clear_heat_on_speed: bool = False
     echo_serial: bool = False
     auth_fail: bool = False
+    start_stage: int = 0
+    silent_when_unchanged: bool = False
 
 
 def initial_state(heating: bool) -> dict:
@@ -49,6 +51,8 @@ class FakeDysonBroker:
     def __init__(self, cfg: BrokerConfig | None = None) -> None:
         self.cfg = cfg or BrokerConfig()
         self.state = initial_state(self.cfg.heating)
+        if self.cfg.start_stage:
+            self.state.update(fpwr="ON", fnsp=f"{self.cfg.start_stage:04d}")
         self.commands: list[dict] = []
         self.lock = threading.Lock()
         self.command_topic = f"{self.cfg.product}/{self.cfg.serial}/command"
@@ -197,6 +201,7 @@ class FakeDysonBroker:
         if not isinstance(fields, dict):
             return
         with self.lock:
+            before = dict(self.state)
             speed = "hmod" not in fields and ("fnsp" in fields or "fpwr" in fields)
             if self.cfg.clear_heat_on_speed and speed and "hmod" in self.state:
                 self.state["hmod"] = "OFF"
@@ -210,6 +215,9 @@ class FakeDysonBroker:
                         self.state["hsta"] = "HEAT"
                     elif value == "OFF":
                         self.state["hsta"] = "OFF"
+            unchanged = self.state == before
+        if unchanged and self.cfg.silent_when_unchanged:
+            return
         self._send_status(sock, topics, "STATE-CHANGE")
 
     def _send_status(self, sock: socket.socket, topics: list[str], msg: str) -> None:

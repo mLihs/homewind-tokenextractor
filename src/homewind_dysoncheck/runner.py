@@ -186,13 +186,22 @@ def run_check(
         try:
             packet_id = client.publish(command_topic, payload)
             state, puback, raw, last = wait(predicate, step_timeout, packet_id)
+            asked = False
+            if state is None and not cancelled():
+                # A fan that already has the target state may send no STATE-CHANGE.
+                asked = True
+                state, _ack, more, newer = wait(
+                    predicate, step_timeout, client.publish(command_topic, REQUEST_CURRENT_STATE)
+                )
+                raw += more
+                last = newer or last
         except MqttError as exc:
             dead = True
             add(name, False, str(exc))
             return None
         note_raw(raw)
         if state is not None:
-            add(name, True, describe_state(state))
+            add(name, True, describe_state(state) + (" (per Abfrage bestätigt)" if asked else ""))
             return state
         if puback:
             detail = "PUBACK, aber Zustand unverändert (Befehl ignoriert, oft falsches Topic-Präfix). " + describe_state(last)

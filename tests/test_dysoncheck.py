@@ -291,3 +291,18 @@ def test_puback_without_state_change_fails_the_step():
         assert "PUBACK" in step.detail
     finally:
         broker.stop()
+
+
+def test_target_state_already_set_is_confirmed_by_query():
+    credential = "C" * 88
+    cfg = BrokerConfig(
+        serial=SERIAL, product="438E", password=credential, start_stage=5, silent_when_unchanged=True
+    )
+    broker, report = _run(cfg, _device(credential), [credential], timeout=0.6)
+    try:
+        step = next(step for step in report.steps if step.name == "Stufe 5")
+        assert step.ok is True
+        assert "per Abfrage" in step.detail
+        assert report.failed == 0
+    finally:
+        broker.stop()
