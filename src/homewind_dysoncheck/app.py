@@ -345,8 +345,8 @@ class MainWindow(QMainWindow):
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
         safe = QLabel(
-            "Im Log stehen keine Passwörter, keine Zugangsdaten und keine Seriennummer "
-            "(nur deren letzte 4 Zeichen)."
+            "Im Log stehen keine Passwörter und keine Zugangsdaten. "
+            "Von der Seriennummer nur die letzten 4 Zeichen."
         )
         safe.setObjectName("safe")
         safe.setWordWrap(True)
