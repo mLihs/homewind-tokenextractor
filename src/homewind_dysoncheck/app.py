@@ -270,6 +270,15 @@ class MainWindow(QMainWindow):
         privacy.setObjectName("muted")
         privacy.setWordWrap(True)
         form.addWidget(privacy)
+        disclaimer = QLabel(
+            "Kein Produkt von Dyson und nicht mit Dyson verbunden. Die App nutzt inoffizielle "
+            "Schnittstellen von Dyson, die laut Dysons Nutzungsbedingungen nicht erlaubt sind. "
+            "Der Test schaltet den Lüfter und bei Heizlüftern kurz die Heizung. "
+            "Nutzung auf eigene Gefahr, ohne Gewähr."
+        )
+        disclaimer.setObjectName("muted")
+        disclaimer.setWordWrap(True)
+        form.addWidget(disclaimer)
         version = QLabel(f"Version {__version__}")
         version.setObjectName("muted")
         form.addWidget(version)

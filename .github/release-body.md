@@ -51,7 +51,13 @@ Compatibility: Windows 10 (1809+) and Windows 11.
 
 ## Homewind Dyson Check
 
-`HomewindDysonCheck-macOS.dmg` and `HomewindDysonCheck-Windows.zip` are the fan check (its version is shown in the app). See the README.
+`HomewindDysonCheck-macOS.dmg` and `HomewindDysonCheck-Windows.zip` are the fan check (its version is shown in the app). It tests whether a Dyson fan accepts Homewind's commands and writes a log without passwords, credentials or the full serial number. See the README.
+
+- Mac: open the disk image, then right-click `HomewindDysonCheck.app` and choose **Open** (the app is not signed). Allow access to the local network when asked.
+- Windows: extract the zip and run `HomewindDysonCheck.exe` inside the folder.
+- Sign in with your Dyson account, pick the fan, click **Test starten**, then **Log speichern** and send us the file.
+
+The test switches the fan and, on Hot+Cool models, briefly its heater. Dyson Check uses Dyson's unofficial interfaces, which Dyson's terms of use do not allow.
 
 ## General use
 
@@ -59,7 +65,7 @@ This software is provided "as is" without warranties. The authors are not liable
 
 ### Personal use only
 
-You are responsible for complying with Xiaomi's terms of service and local laws. Use at your own risk.
+You are responsible for complying with Xiaomi's and Dyson's terms of service and local laws. Use at your own risk.
 
 ### Hardware / firmware notice
 
@@ -67,8 +73,8 @@ This project interacts with physical devices and network services. Incorrect usa
 
 ### Reverse engineering notice
 
-The app uses reverse-engineered protocols (miIO). Behavior may change because of vendor updates.
+The apps use reverse-engineered protocols (miIO, Dyson cloud and local MQTT). Behavior may change because of vendor updates.
 
 ### Brand independence
 
-Not affiliated with or endorsed by Xiaomi, SmartMi, Aqara, or any mentioned brands. All trademarks belong to their respective owners.
+Not affiliated with or endorsed by Xiaomi, SmartMi, Aqara, Dyson, or any mentioned brands. All trademarks belong to their respective owners.

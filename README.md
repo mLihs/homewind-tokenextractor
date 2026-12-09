@@ -41,6 +41,8 @@ Nothing is saved on the computer. The e-mail, password, login token and the fan'
 
 When a version is published, the Mac disk image is `HomewindDysonCheck-macOS.dmg` and the Windows zip is `HomewindDysonCheck-Windows.zip`.
 
+Dyson Check is not a Dyson product and is not affiliated with or endorsed by Dyson. It signs in through Dyson's unofficial interfaces, which Dyson's terms of use do not allow, and controls the fan over its local MQTT broker. The test switches the fan and, on Hot+Cool models, briefly its heater. Use it at your own risk; it is provided as is, without warranty.
+
 ## For developers
 
 Pushes to `main` and pull requests run [GitHub Actions](.github/workflows/build.yml), which uploads a Mac, Windows, and Linux build of the Token Extractor, plus Mac and Windows builds of Dyson Check. A version tag such as `v0.1.1` also publishes those files as a GitHub Release.

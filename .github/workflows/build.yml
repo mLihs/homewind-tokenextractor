@@ -219,7 +219,7 @@ jobs:
 
   create-release:
     name: Create Release
-    needs: [build-macos, build-windows, build-linux, build-dyson-macos, build-dyson-windows]
+    needs: [test, build-macos, build-windows, build-linux, build-dyson-macos, build-dyson-windows]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:
