@@ -35,8 +35,8 @@ HMOD_OFF = (
 )
 
 
-def test_extractor_version_unchanged():
-    assert homewind_tokenextractor.__version__ == "0.1.4"
+def test_versions():
+    assert homewind_tokenextractor.__version__ == "0.1.5"
     assert __version__ == "0.1.0"
 
 

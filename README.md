@@ -32,6 +32,11 @@ When a version is published, open the Releases page of this repository and downl
 
 A second app in this repository, version 0.1.0. It checks whether a Dyson fan accepts the commands Homewind sends. Those commands come from the `DysonFanAsync` library, which has been tried with a TP09 only. Other models (for example a Hot+Cool) are the reason this app exists.
 
+<p>
+  <img src="docs/screenshots/dysoncheck-sign-in.png" alt="Dyson Check: sign in with your Dyson account" width="49%">
+  <img src="docs/screenshots/dysoncheck-result.png" alt="Dyson Check: test result on a TP09, all steps pass" width="49%">
+</p>
+
 1. Open the app and sign in with your Dyson account: e-mail, the code Dyson sends, then the code and your password.
 2. Pick a fan. The app looks for it on the home network. If it does not find it, type the fan's IP address.
 3. Click **Test starten**. The fan runs through a few speeds, switches off, and — only if it can heat — heats for a moment. It is put back as it was.

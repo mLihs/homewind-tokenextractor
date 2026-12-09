@@ -1,18 +1,9 @@
-Headlines now use Outfit Black.
-
-![Your fans](https://raw.githubusercontent.com/mLihs/homewind-tokenextractor/v0.1.4/docs/screenshots/your-fans.png)
+New in this release: **Homewind Dyson Check 0.1.0**, a second app. It checks whether a Dyson fan accepts the commands Homewind sends and writes a log you can send us. Tested on a Dyson Purifier Cool TP09: all steps pass. The Token Extractor itself is unchanged since 0.1.4.
 
 <p>
-  <img src="https://raw.githubusercontent.com/mLihs/homewind-tokenextractor/v0.1.4/docs/screenshots/sign-in-email.png" alt="Sign in with email" width="49%">
-  <img src="https://raw.githubusercontent.com/mLihs/homewind-tokenextractor/v0.1.4/docs/screenshots/sign-in-qr.png" alt="Sign in with a QR code" width="49%">
+  <img src="https://raw.githubusercontent.com/mLihs/homewind-tokenextractor/v0.1.5/docs/screenshots/dysoncheck-sign-in.png" alt="Dyson Check: sign in" width="49%">
+  <img src="https://raw.githubusercontent.com/mLihs/homewind-tokenextractor/v0.1.5/docs/screenshots/dysoncheck-result.png" alt="Dyson Check: test result on a TP09" width="49%">
 </p>
-
-Fixes from the release check:
-
-- After **Reload fans**, a long fan list scrolls again.
-- When Xiaomi ends the sign-in, Reload fans asks you to sign in again instead of showing no fans.
-- A cancelled sign-in no longer shows its messages or security check later.
-- Enter in the email field moves to the password field.
 
 ## Platform-specific notes
 
