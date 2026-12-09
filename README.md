@@ -90,3 +90,7 @@ pip install pytest && PYTHONPATH=src pytest -q
 ## Credits
 
 Xiaomi Cloud login from [GUI-Miio-Tokenextrator-All-Plattforms](https://github.com/mLihs/GUI-Miio-Tokenextrator-All-Plattforms), based on [Xiaomi-cloud-tokens-extractor](https://github.com/PiotrMachowski/Xiaomi-cloud-tokens-extractor). MIT License.
+
+The Dyson Check was written from the behaviour documented by [opendyson](https://github.com/libdyson-wg/opendyson), [libdyson-rest](https://github.com/cmgrayb/libdyson-rest) and [libdyson-neon](https://github.com/libdyson-wg/libdyson-neon) (no code copied).
+
+Third-party parts in the apps keep their own licenses: PySide6 / Qt (LGPL-3.0), zeroconf (LGPL-2.1), requests (Apache-2.0) with urllib3, idna, charset-normalizer (MIT/BSD) and certifi (MPL-2.0), pycryptodome (BSD-2-Clause, partly public domain), and the fonts Inter and Outfit (SIL Open Font License 1.1, texts in [`src/homewind_tokenextractor/assets/fonts/`](src/homewind_tokenextractor/assets/fonts/)). PyInstaller builds the apps from the source in this repository (`.github/workflows/build.yml`) as folders, not single files, so the Qt and other LGPL libraries can be replaced.
